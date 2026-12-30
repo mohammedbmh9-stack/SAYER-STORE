@@ -396,6 +396,23 @@ private fun ProductsScreen(role: String) {
                         label = { Text("اسم المنتج") }, singleLine = true)
                     OutlinedTextField(sku, { sku = it }, Modifier.fillMaxWidth(),
                         label = { Text("رمز المنتج SKU") }, singleLine = true)
+                    androidx.compose.foundation.layout.Box {
+                        OutlinedButton(onClick = { categoryMenuExpanded = true }, modifier = Modifier.fillMaxWidth()) {
+                            Text(selectedCategory?.name ?: "اختر تصنيف المنتج (اختياري)")
+                        }
+                        DropdownMenu(expanded = categoryMenuExpanded, onDismissRequest = { categoryMenuExpanded = false }) {
+                            DropdownMenuItem(text = { Text("بدون تصنيف") }, onClick = {
+                                selectedCategory = null
+                                categoryMenuExpanded = false
+                            })
+                            categories.forEach { category ->
+                                DropdownMenuItem(text = { Text(category.name) }, onClick = {
+                                    selectedCategory = category
+                                    categoryMenuExpanded = false
+                                })
+                            }
+                        }
+                    }
                     OutlinedTextField(salePrice, { salePrice = it }, Modifier.fillMaxWidth(),
                         label = { Text("سعر البيع بالريال") }, singleLine = true)
                     OutlinedTextField(costPrice, { costPrice = it }, Modifier.fillMaxWidth(),
@@ -410,7 +427,8 @@ private fun ProductsScreen(role: String) {
                                 require(sale >= 0.0 && cost >= 0.0) { "الأسعار لا يمكن أن تكون سالبة." }
                                 SupabaseProvider.client.from("products").insert(buildJsonObject {
                                     put("name", name.trim())
-                                    put("sku", sku.trim())
+                                    if (sku.isNotBlank()) put("sku", sku.trim())
+                                    selectedCategory?.let { put("category_id", it.id) }
                                     put("unit_name", "قطعة")
                                     put("sale_price", sale)
                                     put("cost_price", cost)
@@ -419,6 +437,7 @@ private fun ProductsScreen(role: String) {
                                     put("is_active", true)
                                 })
                                 name = ""; sku = ""; salePrice = ""; costPrice = ""
+                                selectedCategory = null
                                 message = "تم حفظ المنتج."
                                 reload()
                             } catch (e: Exception) {
@@ -441,7 +460,9 @@ private fun ProductsScreen(role: String) {
                     Card(Modifier.fillMaxWidth()) {
                         Column(Modifier.padding(12.dp)) {
                             Text(product.name, fontWeight = FontWeight.Bold)
+                            val categoryName = categories.firstOrNull { it.id == product.category_id }?.name
                             Text("SKU: " + (product.sku ?: "—") + " · " + product.unit_name)
+                            categoryName?.let { Text("التصنيف: " + it) }
                             Text("التكلفة: " + money(product.cost_price) + " · البيع: " + money(product.sale_price))
                             Text(if (product.is_active) "نشط" else "متوقف")
                         }
