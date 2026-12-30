@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
@@ -28,6 +30,18 @@ data class ProductCacheEntity(
     val salePrice: Double,
     val costPrice: Double,
     val isActive: Boolean,
+    val updatedAt: String
+)
+
+@Entity(tableName = "public_catalog_cache")
+data class PublicCatalogCacheEntity(
+    @PrimaryKey val id: String,
+    val sku: String?,
+    val name: String,
+    val description: String?,
+    val unitName: String,
+    val salePrice: Double,
+    val isActive: Boolean = true,
     val updatedAt: String
 )
 
@@ -68,6 +82,18 @@ interface ProductCacheDao {
 }
 
 @Dao
+interface PublicCatalogCacheDao {
+    @Query("SELECT * FROM public_catalog_cache WHERE isActive = 1 ORDER BY name")
+    fun observeActive(): Flow<List<PublicCatalogCacheEntity>>
+
+    @Upsert
+    suspend fun upsertAll(items: List<PublicCatalogCacheEntity>)
+
+    @Query("DELETE FROM public_catalog_cache")
+    suspend fun clear()
+}
+
+@Dao
 interface CustomerCacheDao {
     @Query("SELECT * FROM customer_cache WHERE isActive = 1 ORDER BY fullName")
     fun observeActive(): Flow<List<CustomerCacheEntity>>
@@ -95,17 +121,35 @@ interface PendingOperationDao {
 }
 
 @Database(
-    entities = [ProductCacheEntity::class, CustomerCacheEntity::class, PendingOperationEntity::class],
-    version = 1,
+    entities = [ProductCacheEntity::class, PublicCatalogCacheEntity::class, CustomerCacheEntity::class, PendingOperationEntity::class],
+    version = 2,
     exportSchema = false
 )
 abstract class StoreDatabase : RoomDatabase() {
     abstract fun products(): ProductCacheDao
+    abstract fun publicCatalog(): PublicCatalogCacheDao
     abstract fun customers(): CustomerCacheDao
     abstract fun pendingOperations(): PendingOperationDao
 
     companion object {
         @Volatile private var instance: StoreDatabase? = null
+
+        private val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """CREATE TABLE IF NOT EXISTS public_catalog_cache (
+                        id TEXT NOT NULL PRIMARY KEY,
+                        sku TEXT,
+                        name TEXT NOT NULL,
+                        description TEXT,
+                        unitName TEXT NOT NULL,
+                        salePrice REAL NOT NULL,
+                        isActive INTEGER NOT NULL,
+                        updatedAt TEXT NOT NULL
+                    )""".trimIndent()
+                )
+            }
+        }
 
         fun get(context: Context): StoreDatabase =
             instance ?: synchronized(this) {
@@ -113,7 +157,7 @@ abstract class StoreDatabase : RoomDatabase() {
                     context.applicationContext,
                     StoreDatabase::class.java,
                     "sayer-store-local.db"
-                ).build().also { instance = it }
+                ).addMigrations(MIGRATION_1_2).build().also { instance = it }
             }
     }
 }
