@@ -27,10 +27,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jan.supabase.postgrest.from
+import com.sayerstore.app.data.local.PublicCatalogCacheEntity
+import com.sayerstore.app.data.local.StoreDatabase
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -47,6 +51,8 @@ private data class CustomerCatalogItem(
 @Composable
 fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
     val products = remember { mutableStateListOf<CustomerCatalogItem>() }
+    val context = LocalContext.current
+    val catalogCache = remember(context) { StoreDatabase.get(context).publicCatalog() }
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
@@ -57,11 +63,44 @@ fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
         try {
             val rows = SupabaseProvider.client.from("public_catalog").select()
                 .decodeList<CustomerCatalogItem>()
+            val activeRows = rows.filter { it.is_active }.sortedBy { it.name.lowercase() }
             products.clear()
-            products.addAll(rows.filter { it.is_active }.sortedBy { it.name.lowercase() })
+            products.addAll(activeRows)
             error = null
+            runCatching {
+                catalogCache.clear()
+                catalogCache.upsertAll(activeRows.map { item ->
+                    PublicCatalogCacheEntity(
+                        id = item.id,
+                        sku = item.sku,
+                        name = item.name,
+                        description = item.description,
+                        unitName = item.unit_name,
+                        salePrice = item.sale_price,
+                        isActive = true,
+                        updatedAt = System.currentTimeMillis().toString()
+                    )
+                })
+            }
         } catch (e: Exception) {
-            error = e.message ?: "تعذر تحميل كتالوج المتجر."
+            val cachedRows = runCatching { catalogCache.observeActive().first() }.getOrDefault(emptyList())
+            if (cachedRows.isNotEmpty()) {
+                products.clear()
+                products.addAll(cachedRows.map { item ->
+                    CustomerCatalogItem(
+                        id = item.id,
+                        sku = item.sku,
+                        name = item.name,
+                        description = item.description,
+                        unit_name = item.unitName,
+                        sale_price = item.salePrice,
+                        is_active = item.isActive
+                    )
+                })
+                error = "لا يوجد اتصال حالياً؛ تعرض آخر نسخة محفوظة من الكتالوج."
+            } else {
+                error = e.message ?: "تعذر تحميل كتالوج المتجر."
+            }
         } finally {
             loading = false
         }
