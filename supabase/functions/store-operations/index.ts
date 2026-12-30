@@ -190,6 +190,27 @@ Deno.serve(async (request: Request) => {
       p_payment_method: method,
       p_notes: typeof body.notes === "string" ? body.notes.slice(0, 2000) : null,
     };
+  } else if (action === "create_expense") {
+    allowedRoles = ["owner", "manager", "accountant"];
+    if (!isUuid(body.expense_account_id) || !isUuid(body.cash_account_id)
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || typeof body.description !== "string" || body.description.trim().length < 3
+      || typeof body.expense_date !== "string"
+      || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.expense_date)
+      || !["cash", "bank_transfer"].includes(String(body.payment_method))) {
+      return reply(400, { error: "invalid_expense_request" });
+    }
+    rpcName = "create_expense_transaction";
+    rpcArgs = {
+      p_actor_id: actorId,
+      p_idempotency_key: idempotencyKey,
+      p_expense_account_id: body.expense_account_id,
+      p_cash_account_id: body.cash_account_id,
+      p_amount: body.amount,
+      p_description: body.description.trim().slice(0, 2000),
+      p_expense_date: body.expense_date,
+      p_payment_method: body.payment_method,
+    };
   } else {
     return reply(400, { error: "unsupported_action" });
   }
