@@ -32,9 +32,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import io.github.jan.supabase.functions.functions
+import io.ktor.client.statement.bodyAsText
 import io.github.jan.supabase.postgrest.from
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
@@ -49,6 +51,14 @@ private data class OpProduct(
     val cost_price: Double = 0.0,
     val is_active: Boolean = true
 )
+
+private suspend fun loadOpProducts(): List<OpProduct> {
+    val response = SupabaseProvider.client.functions.invoke(
+        function = "store-operations",
+        body = buildJsonObject { put("action", "list_products") }
+    )
+    return Json { ignoreUnknownKeys = true }.decodeFromString(response.bodyAsText())
+}
 
 @Serializable
 private data class OpCustomer(
@@ -131,8 +141,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
     LaunchedEffect(Unit) {
         try {
             products.addAll(
-                SupabaseProvider.client.from("staff_products").select()
-                    .decodeList<OpProduct>().filter { it.is_active }
+                loadOpProducts().filter { it.is_active }
             )
             customers.addAll(
                 SupabaseProvider.client.from("customers").select()
