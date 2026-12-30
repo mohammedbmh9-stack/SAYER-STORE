@@ -40,7 +40,6 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.query.Columns
-import io.github.jan.supabase.postgrest.query.filter.eq
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -537,7 +536,9 @@ private fun ProductsScreen(role: String) {
                                         set("min_stock", minimum)
                                         set("updated_at", java.time.Instant.now().toString())
                                     }) {
-                                        eq("id", targetId)
+                                        filter {
+                                            eq("id", targetId)
+                                        }
                                     }
                                 }
                                 name = ""; sku = ""; salePrice = ""; costPrice = ""; minStock = "0"
@@ -1082,7 +1083,9 @@ private fun StoreSettingsScreen() {
                             set("timezone", normalizedTimezone)
                             set("updated_at", java.time.Instant.now().toString())
                         }) {
-                            eq("id", 1)
+                            filter {
+                                eq("id", 1)
+                            }
                         }
                         // Re-read through the signed-in user's session. Never show success
                         // until the persisted values match the submitted values.
