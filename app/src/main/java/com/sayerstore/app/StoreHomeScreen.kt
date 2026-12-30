@@ -14,6 +14,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -63,6 +65,7 @@ private data class HomeProduct(
     val sku: String? = null,
     val barcode: String? = null,
     val name: String,
+    val category_id: String? = null,
     val unit_name: String = "قطعة",
     val sale_price: Double = 0.0,
     val cost_price: Double = 0.0,
@@ -352,6 +355,7 @@ private fun MetricCard(label: String, value: String, modifier: Modifier = Modifi
 @Composable
 private fun ProductsScreen(role: String) {
     val products = remember { mutableStateListOf<HomeProduct>() }
+    val categories = remember { mutableStateListOf<HomeCategory>() }
     val scope = rememberCoroutineScope()
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
@@ -361,12 +365,17 @@ private fun ProductsScreen(role: String) {
     var sku by remember { mutableStateOf("") }
     var salePrice by remember { mutableStateOf("") }
     var costPrice by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf<HomeCategory?>(null) }
+    var categoryMenuExpanded by remember { mutableStateOf(false) }
     val canManage = role in listOf("owner", "manager", "warehouse_keeper")
 
     suspend fun reload() {
         loading = true
         try {
             val rows = SupabaseProvider.client.from("products").select().decodeList<HomeProduct>()
+            val categoryRows = SupabaseProvider.client.from("categories").select().decodeList<HomeCategory>()
+            categories.clear()
+            categories.addAll(categoryRows.filter { it.is_active }.sortedBy { it.name })
             products.clear()
             products.addAll(rows.sortedBy { it.name.lowercase() })
             message = null
