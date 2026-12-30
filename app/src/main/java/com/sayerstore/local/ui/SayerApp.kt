@@ -363,6 +363,7 @@ private fun StoreHome(
                 Section.CATEGORIES -> CategoriesWorkspace(api)
                 Section.CUSTOMERS -> CustomersWorkspace(api)
                 Section.INVENTORY -> InventoryWorkspace(api)
+                Section.STAFF -> EmployeesWorkspace(api)
 
                 Section.SUPPLIERS -> {
                     androidx.compose.material3.Text(
