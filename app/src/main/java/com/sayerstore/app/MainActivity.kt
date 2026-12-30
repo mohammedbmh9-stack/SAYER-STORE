@@ -57,25 +57,14 @@ private fun StaffAuthenticationScreen() {
     var message by remember { mutableStateOf<String?>(null) }
 
     if (signedIn) {
-        Column(
-            modifier = Modifier.fillMaxSize().padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("SAYER STORE", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
-            Spacer(Modifier.height(12.dp))
-            Text("تم تسجيل الدخول بنجاح.")
-            Text("واجهة النظام ستُربط بوحدات المتجر في المرحلة التالية.")
-            Spacer(Modifier.height(20.dp))
-            OutlinedButton(onClick = {
-                scope.launch {
-                    busy = true
-                    runCatching { SupabaseProvider.client.auth.signOut() }
-                    signedIn = false
-                    busy = false
-                }
-            }, enabled = !busy) { Text("تسجيل الخروج") }
-        }
+        EmployeeManagementScreen(onLogout = {
+            scope.launch {
+                busy = true
+                runCatching { SupabaseProvider.client.auth.signOut() }
+                signedIn = false
+                busy = false
+            }
+        })
         return
     }
 
