@@ -7,15 +7,19 @@ services:
       POSTGRES_USER: sayer_app
       POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
       TZ: Asia/Aden
-    volumes: [sayer_pgdata:/var/lib/postgresql/data]
+    volumes:
+      - sayer_pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL","pg_isready -U sayer_app -d sayer_store"]
+      test: ["CMD-SHELL", "pg_isready -U sayer_app -d sayer_store"]
       interval: 10s
       timeout: 5s
       retries: 10
     networks: [store_private]
+
   api:
-    build: { context: ., dockerfile: server/Dockerfile }
+    build:
+      context: .
+      dockerfile: server/Dockerfile
     restart: unless-stopped
     environment:
       DATABASE_URL: jdbc:postgresql://database:5432/sayer_store
@@ -25,8 +29,28 @@ services:
       JWT_ISSUER: sayer-store-local
       BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:?Set BOOTSTRAP_TOKEN}
     depends_on:
-      database: { condition: service_healthy }
-    ports: ["127.0.0.1:8080:8080"]
+      database:
+        condition: service_healthy
+    expose: ["8080"]
     networks: [store_private]
-volumes: { sayer_pgdata: {} }
-networks: { store_private: { driver: bridge } }
+
+  caddy:
+    image: caddy:2.10
+    restart: unless-stopped
+    depends_on: [api]
+    ports:
+      - "${LAN_BIND_IP:-0.0.0.0}:8443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [store_private]
+
+volumes:
+  sayer_pgdata: {}
+  caddy_data: {}
+  caddy_config: {}
+
+networks:
+  store_private:
+    driver: bridge
