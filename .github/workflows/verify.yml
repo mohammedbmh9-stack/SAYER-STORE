@@ -1,0 +1,51 @@
+name: SAYER STORE Android and Server Verification
+
+on:
+  push:
+    branches:
+      - local-network-rebuild
+  pull_request:
+    branches:
+      - local-network-rebuild
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    name: Compile Android and Ktor modules
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.13
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+
+      - name: Validate Gradle project
+        run: gradle --no-daemon projects
+
+      - name: Compile Android debug sources and resources
+        run: gradle --no-daemon :app:assembleDebug
+
+      - name: Compile Ktor server
+        run: gradle --no-daemon :server:build -x test
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        if: success()
+        with:
+          name: sayer-store-local-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
