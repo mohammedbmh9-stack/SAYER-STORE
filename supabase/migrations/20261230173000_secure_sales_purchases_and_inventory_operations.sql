@@ -168,7 +168,7 @@ begin
 
   insert into public.operation_idempotency(idempotency_key,operation_type,actor_id)
   values(p_idempotency_key,'create_sale',p_actor_id)
-  on conflict(idempotency_key) do nothing;
+  on conflict do nothing;
   select * into v_existing
   from public.operation_idempotency
   where idempotency_key=p_idempotency_key
@@ -247,7 +247,7 @@ begin
         reference_type,reference_id,idempotency_key,notes,created_by)
       values(p_warehouse_id,v_product.id,'sale',-v_item.quantity,'sales',v_sale_id,
         p_idempotency_key || ':' || v_product.id::text,p_notes,p_actor_id)
-      on conflict(idempotency_key) do nothing;
+      on conflict do nothing;
     end if;
   end loop;
 
@@ -296,7 +296,7 @@ begin
 
   insert into public.operation_idempotency(idempotency_key,operation_type,actor_id)
   values(p_idempotency_key,'adjust_inventory',p_actor_id)
-  on conflict(idempotency_key) do nothing;
+  on conflict do nothing;
   select * into v_existing from public.operation_idempotency
   where idempotency_key=p_idempotency_key for update;
   if v_existing.operation_type <> 'adjust_inventory' or v_existing.actor_id <> p_actor_id then
@@ -428,7 +428,7 @@ begin
         reference_type,reference_id,idempotency_key,notes,created_by)
       values(p_warehouse_id,v_product.id,'purchase',v_item.quantity,'purchases',v_purchase_id,
         p_idempotency_key||':'||v_product.id::text,p_notes,p_actor_id)
-      on conflict(idempotency_key) do nothing;
+      on conflict do nothing;
     end if;
   end loop;
 
