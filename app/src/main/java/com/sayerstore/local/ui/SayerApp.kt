@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 private enum class Stage { CONNECT, SETUP, IDENTITY, LOGIN, HOME }
 private enum class Section(val title:String) {
- HOME("الرئيسية"), PRODUCTS("المنتجات"), SALES("المبيعات"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
+ HOME("الرئيسية"), PRODUCTS("المنتجات"), SALES("المبيعات"), PURCHASES("المشتريات"), SUPPLIERS("الموردون"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
  CUSTOMERS("العملاء"), ORDERS("الطلبات"), PAYMENTS("المدفوعات"), ACCOUNTING("المحاسبة"),
  REPORTS("التقارير"), STAFF("الموظفون"), SETTINGS("إعدادات المتجر")
 }
@@ -186,51 +186,228 @@ private enum class Section(val title:String) {
  }
 }
 @Composable private fun ErrorText(message:String){if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.error,fontSize=13.sp)}
-@Composable private fun StoreHome(name:String,section:Section,onSection:(Section)->Unit,summary:JSONObject,onSummary:(JSONObject)->Unit,busy:Boolean,message:String,api:LocalApi,onLogout:()->Unit){
- var error by remember{mutableStateOf("")}
- LaunchedEffect(Unit){try{val r=api.request("GET","/api/v1/dashboard/summary",authenticated=true);if(r.ok)onSummary(r.body)else error=r.body.optString("message","تعذر جلب البيانات.")}catch(e:Exception){error=e.message?:"تعذر الاتصال."}}
- Scaffold(
-  topBar={Surface(shadowElevation=4.dp,color=MaterialTheme.colorScheme.surface){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("SAYER STORE",fontWeight=FontWeight.ExtraBold,fontSize=19.sp);Text(name,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}Text("شبكة المتجر",color=MaterialTheme.colorScheme.secondary);TextButton(onClick=onLogout){Text("خروج")}}}},
-  bottomBar={
-   NavigationBar {
-    listOf(Section.HOME,Section.PRODUCTS,Section.SALES,Section.INVENTORY,Section.SETTINGS).forEach { item ->
-     NavigationBarItem(
-      selected = section == item,
-      onClick = { onSection(item) },
-      icon = { androidx.compose.material3.Text(when(item) {
-       Section.HOME -> "⌂"
-       Section.PRODUCTS -> "▦"
-       Section.ORDERS -> "▤"
-       Section.INVENTORY -> "◫"
-       else -> "⚙"
-      }) },
-      label = { androidx.compose.material3.Text(item.title, maxLines = 1) }
-     )
+@Composable
+private fun StoreHome(
+    name: String,
+    section: Section,
+    onSection: (Section) -> Unit,
+    summary: JSONObject,
+    onSummary: (JSONObject) -> Unit,
+    busy: Boolean,
+    message: String,
+    api: LocalApi,
+    onLogout: () -> Unit
+) {
+    var loadError by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        try {
+            val response = api.request("GET", "/api/v1/dashboard/summary", authenticated = true)
+            if (response.ok) {
+                onSummary(response.body)
+                loadError = ""
+            } else {
+                loadError = response.body.optString("message", "تعذر جلب ملخص المتجر.")
+            }
+        } catch (error: Exception) {
+            loadError = error.message ?: "تعذر الاتصال بالخادم."
+        }
     }
-   }
-  }
- ){padding->
-  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
-   when(section){
-    Section.HOME->{
-     Text("لوحة المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold)
-     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){MetricCard("المنتجات",summary.optString("products","—"),Modifier.weight(1f));MetricCard("الطلبات",summary.optString("orders","—"),Modifier.weight(1f))}
-     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){MetricCard("العملاء",summary.optString("customers","—"),Modifier.weight(1f));MetricCard("المخازن",summary.optString("warehouses","—"),Modifier.weight(1f))}
-     Text("أقسام النظام",fontSize=18.sp,fontWeight=FontWeight.Bold)
-     Section.entries.filter{it!=Section.HOME&&it!=Section.SETTINGS}.forEach{item->ElevatedCard(onClick={onSection(item)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)){Row(Modifier.padding(17.dp),verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("فتح",color=MaterialTheme.colorScheme.primary)}}}
+
+    val navigationItems = listOf(
+        Section.HOME,
+        Section.PRODUCTS,
+        Section.SALES,
+        Section.PURCHASES,
+        Section.INVENTORY
+    )
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Surface(
+                color = MaterialTheme.colorScheme.surface,
+                shadowElevation = 5.dp
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        androidx.compose.material3.Text(
+                            text = "SAYER STORE",
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 18.sp
+                        )
+                        androidx.compose.material3.Text(
+                            text = name,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontSize = 12.sp
+                        )
+                    }
+                    androidx.compose.material3.Text(
+                        text = "شبكة المتجر",
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    TextButton(onClick = onLogout) {
+                        androidx.compose.material3.Text(text = "خروج")
+                    }
+                }
+            }
+        },
+        bottomBar = {
+            NavigationBar {
+                navigationItems.forEach { item ->
+                    NavigationBarItem(
+                        selected = section == item,
+                        onClick = { onSection(item) },
+                        icon = {
+                            androidx.compose.material3.Text(
+                                text = when (item) {
+                                    Section.HOME -> "⌂"
+                                    Section.PRODUCTS -> "▦"
+                                    Section.SALES -> "▤"
+                                    Section.PURCHASES -> "▣"
+                                    Section.INVENTORY -> "◫"
+                                    else -> "•"
+                                }
+                            )
+                        },
+                        label = {
+                            androidx.compose.material3.Text(
+                                text = item.title,
+                                maxLines = 1
+                            )
+                        }
+                    )
+                }
+            }
+        }
+    ) { paddingValues ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(13.dp)
+        ) {
+            when (section) {
+                Section.HOME -> {
+                    androidx.compose.material3.Text(
+                        text = "لوحة المتجر",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricCard(
+                            "المنتجات",
+                            summary.optString("products", "—"),
+                            Modifier.weight(1f)
+                        )
+                        MetricCard(
+                            "الطلبات",
+                            summary.optString("orders", "—"),
+                            Modifier.weight(1f)
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        MetricCard(
+                            "العملاء",
+                            summary.optString("customers", "—"),
+                            Modifier.weight(1f)
+                        )
+                        MetricCard(
+                            "المخازن",
+                            summary.optString("warehouses", "—"),
+                            Modifier.weight(1f)
+                        )
+                    }
+                    androidx.compose.material3.Text(
+                        text = "أقسام النظام",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Section.entries
+                        .filter { it != Section.HOME && it != Section.SETTINGS }
+                        .forEach { item ->
+                            ElevatedCard(
+                                onClick = { onSection(item) },
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(18.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(17.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    androidx.compose.material3.Text(
+                                        text = item.title,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    androidx.compose.material3.Text(
+                                        text = "فتح",
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                }
+
+                Section.SALES -> SalesWorkspace(api)
+                Section.PURCHASES -> PurchaseWorkspace(api)
+                Section.PRODUCTS -> ProductsWorkspace(api)
+                Section.CATEGORIES -> CategoriesWorkspace(api)
+                Section.CUSTOMERS -> CustomersWorkspace(api)
+                Section.INVENTORY -> InventoryWorkspace(api)
+
+                Section.SUPPLIERS -> {
+                    androidx.compose.material3.Text(
+                        text = "الموردون",
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold
+                    )
+                    androidx.compose.material3.Text(
+                        text = "إدارة الموردين متاحة من شاشة المشتريات، ويمكن إضافة المورد أو عرضه هناك."
+                    )
+                    Button(onClick = { onSection(Section.PURCHASES) }) {
+                        androidx.compose.material3.Text(text = "فتح المشتريات")
+                    }
+                }
+
+                Section.SETTINGS -> {
+                    androidx.compose.material3.Text(
+                        text = "إعدادات المتجر",
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    androidx.compose.material3.Text(
+                        text = "إعداد الاتصال والهوية البصرية وبيانات المتجر."
+                    )
+                }
+
+                else -> {
+                    androidx.compose.material3.Text(
+                        text = section.title,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    androidx.compose.material3.Text(
+                        text = "هذا القسم لم تُستكمل خدمته بعد. لن يتم تسجيل عمليات شكلية."
+                    )
+                }
+            }
+
+            if (loadError.isNotBlank() && section == Section.HOME) {
+                ErrorText(loadError)
+            }
+        }
     }
-    Section.SETTINGS->{Text("إعدادات المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("إعدادات الخادم والهوية البصرية وملف المتجر ستظهر بعد اكتمال واجهات إعداد المتجر.")}
-    Section.SALES->SalesWorkspace(api)
-    Section.PRODUCTS->ProductsWorkspace(api)
-    Section.CATEGORIES->CategoriesWorkspace(api)
-    Section.CUSTOMERS->CustomersWorkspace(api)
-    Section.INVENTORY->InventoryWorkspace(api)
-    else->{Text(section.title,fontSize=24.sp,fontWeight=FontWeight.Bold);Text("تُفعّل وظائف هذا القسم بعد اكتمال خدمة الخادم واختبار دورة عمله. لا يتم تسجيل عمليات شكلية.");if(error.isNotBlank())ErrorText(error);Button(onClick={onSection(Section.HOME)}){Text("العودة للرئيسية")}}
-   }
-   if(error.isNotBlank()&&section==Section.HOME)ErrorText(error)
-  }
- }
 }
+
 @Composable private fun MetricCard(title:String,value:String,modifier:Modifier=Modifier){
  ElevatedCard(modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surface)){Column(Modifier.padding(17.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,fontSize=25.sp,fontWeight=FontWeight.ExtraBold,color=MaterialTheme.colorScheme.primary)}}
 }
