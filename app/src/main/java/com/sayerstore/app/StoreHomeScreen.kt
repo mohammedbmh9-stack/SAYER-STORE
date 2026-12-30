@@ -45,6 +45,7 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonNull
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -440,6 +441,8 @@ private fun ProductsScreen(role: String) {
     var sku by remember { mutableStateOf("") }
     var salePrice by remember { mutableStateOf("") }
     var costPrice by remember { mutableStateOf("") }
+    var minStock by remember { mutableStateOf("0") }
+    var editingProductId by remember { mutableStateOf<String?>(null) }
     var selectedCategory by remember { mutableStateOf<HomeCategory?>(null) }
     var categoryMenuExpanded by remember { mutableStateOf(false) }
     val canManage = role in listOf("owner", "manager", "warehouse_keeper")
@@ -466,7 +469,8 @@ private fun ProductsScreen(role: String) {
         if (canManage) {
             Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("إضافة منتج", style = MaterialTheme.typography.titleMedium)
+                    Text(if (editingProductId == null) "إضافة منتج" else "تعديل المنتج",
+                        style = MaterialTheme.typography.titleMedium)
                     OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
                         label = { Text("اسم المنتج") }, singleLine = true)
                     OutlinedTextField(sku, { sku = it }, Modifier.fillMaxWidth(),
@@ -492,6 +496,8 @@ private fun ProductsScreen(role: String) {
                         label = { Text("سعر البيع بالريال") }, singleLine = true)
                     OutlinedTextField(costPrice, { costPrice = it }, Modifier.fillMaxWidth(),
                         label = { Text("سعر التكلفة بالريال") }, singleLine = true)
+                    OutlinedTextField(minStock, { minStock = it }, Modifier.fillMaxWidth(),
+                        label = { Text("حد التنبيه للمخزون") }, singleLine = true)
                     Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                         scope.launch {
                             busy = true
@@ -499,27 +505,61 @@ private fun ProductsScreen(role: String) {
                                 require(name.isNotBlank()) { "اكتب اسم المنتج." }
                                 val sale = salePrice.toDoubleOrNull() ?: 0.0
                                 val cost = costPrice.toDoubleOrNull() ?: 0.0
-                                require(sale >= 0.0 && cost >= 0.0) { "الأسعار لا يمكن أن تكون سالبة." }
-                                SupabaseProvider.client.from("products").insert(buildJsonObject {
-                                    put("name", name.trim())
-                                    if (sku.isNotBlank()) put("sku", sku.trim())
-                                    selectedCategory?.let { put("category_id", it.id) }
-                                    put("unit_name", "قطعة")
-                                    put("sale_price", sale)
-                                    put("cost_price", cost)
-                                    put("min_stock", 0)
-                                    put("track_stock", true)
-                                    put("is_active", true)
-                                })
-                                name = ""; sku = ""; salePrice = ""; costPrice = ""
+                                val minimum = minStock.toDoubleOrNull() ?: 0.0
+                                require(sale >= 0.0 && cost >= 0.0 && minimum >= 0.0) {
+                                    "الأسعار وحد التنبيه لا يمكن أن تكون سالبة."
+                                }
+                                val targetId = editingProductId
+                                if (targetId == null) {
+                                    SupabaseProvider.client.from("products").insert(buildJsonObject {
+                                        put("name", name.trim())
+                                        if (sku.isNotBlank()) put("sku", sku.trim()) else put("sku", JsonNull)
+                                        put("category_id", selectedCategory?.id ?: JsonNull)
+                                        put("unit_name", "قطعة")
+                                        put("sale_price", sale)
+                                        put("cost_price", cost)
+                                        put("min_stock", minimum)
+                                        put("track_stock", true)
+                                        put("is_active", true)
+                                    })
+                                    message = "تم حفظ المنتج."
+                                } else {
+                                    SupabaseProvider.client.from("products").update({
+                                        set("name", name.trim())
+                                        set("sku", sku.trim().takeIf { it.isNotBlank() })
+                                        set("category_id", selectedCategory?.id)
+                                        set("sale_price", sale)
+                                        set("cost_price", cost)
+                                        set("min_stock", minimum)
+                                        set("updated_at", java.time.Instant.now().toString())
+                                    }) {
+                                        eq("id", targetId)
+                                    }
+                                    message = "تم تحديث المنتج."
+                                }
+                                name = ""; sku = ""; salePrice = ""; costPrice = ""; minStock = "0"
+                                editingProductId = null
                                 selectedCategory = null
-                                message = "تم حفظ المنتج."
                                 reload()
                             } catch (e: Exception) {
                                 message = e.message ?: "تعذر حفظ المنتج."
                             } finally { busy = false }
                         }
-                    }) { Text(if (busy) "جارٍ الحفظ..." else "حفظ المنتج") }
+                    }) {
+                        Text(if (busy) "جارٍ الحفظ..." else if (editingProductId == null) "حفظ المنتج" else "حفظ التعديلات")
+                    }
+                    if (editingProductId != null) {
+                        OutlinedButton(
+                            onClick = {
+                                editingProductId = null
+                                name = ""; sku = ""; salePrice = ""; costPrice = ""; minStock = "0"
+                                selectedCategory = null
+                                message = null
+                            },
+                            modifier = Modifier.fillMaxWidth(),
+                            enabled = !busy
+                        ) { Text("إلغاء التعديل") }
+                    }
                 }
             }
         }
@@ -543,6 +583,22 @@ private fun ProductsScreen(role: String) {
                             }
                             Text("البيع: " + money(product.sale_price))
                             Text(if (product.is_active) "نشط" else "متوقف")
+                            if (canManage) {
+                                OutlinedButton(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    enabled = !busy,
+                                    onClick = {
+                                        editingProductId = product.id
+                                        name = product.name
+                                        sku = product.sku.orEmpty()
+                                        salePrice = product.sale_price.toString()
+                                        costPrice = product.cost_price.toString()
+                                        minStock = product.min_stock.toString()
+                                        selectedCategory = categories.firstOrNull { it.id == product.category_id }
+                                        message = null
+                                    }
+                                ) { Text("تعديل بيانات المنتج") }
+                            }
                         }
                     }
                 }
