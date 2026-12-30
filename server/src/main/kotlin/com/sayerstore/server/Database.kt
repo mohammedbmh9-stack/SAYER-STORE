@@ -135,6 +135,28 @@ object Database {
     p.setString(1,"RCPT-"+orderId.take(10).uppercase());p.setString(2,orderId);p.setString(3,r.customerId);p.setString(4,r.paymentMethod);p.setBigDecimal(5,paid);p.setString(6,actor);p.executeUpdate()
    }
   }
+  fun accountId(code:String):String=c.prepareStatement("select id::text from accounts where code=? and is_active").use{p->p.setString(1,code);p.executeQuery().use{q->check(q.next()){"الحساب المحاسبي غير موجود: "+code};q.getString(1)}}
+  val revenueAccount=accountId("4000")
+  val cashAccountCode=when(r.paymentMethod){"cash"->"1000";"bank_transfer"->"1010";"card"->"1020";else->"1030"}
+  val cashAccount=if(paid.signum()>0)accountId(cashAccountCode) else ""
+  val receivableAccount=if(total>paid)accountId("1200") else ""
+  val inventoryAccount=accountId("1300")
+  val cogsAccount=accountId("5000")
+  val cogs=products.filter{it.first.trackStock}.fold(java.math.BigDecimal.ZERO){sum,pair->sum.add(pair.first.costPrice.multiply(pair.second))}.setScale(2,java.math.RoundingMode.HALF_UP)
+  val entryId=java.util.UUID.randomUUID().toString()
+  val entryNumber="JE-POS-"+orderId.take(12).uppercase()
+  c.prepareStatement("insert into journal_entries(id,entry_number,entry_date,description,source_type,source_id,status,created_by,posted_at) values(?::uuid,?,current_date,?,'POS_SALE',?::uuid,'POSTED',?::uuid,now())").use{p->p.setString(1,entryId);p.setString(2,entryNumber);p.setString(3,"ترحيل فاتورة بيع "+orderNumber);p.setString(4,orderId);p.setString(5,actor);p.executeUpdate()}
+  fun journalLine(account:String,description:String,debit:java.math.BigDecimal,credit:java.math.BigDecimal){
+   c.prepareStatement("insert into journal_lines(entry_id,account_id,description,debit,credit) values(?::uuid,?::uuid,?,?,?)").use{p->p.setString(1,entryId);p.setString(2,account);p.setString(3,description);p.setBigDecimal(4,debit);p.setBigDecimal(5,credit);p.executeUpdate()}
+  }
+  if(paid.signum()>0)journalLine(cashAccount,"تحصيل فاتورة "+orderNumber,paid,java.math.BigDecimal.ZERO)
+  if(total>paid)journalLine(receivableAccount,"ذمم فاتورة "+orderNumber,total.subtract(paid),java.math.BigDecimal.ZERO)
+  journalLine(revenueAccount,"إيرادات فاتورة "+orderNumber,java.math.BigDecimal.ZERO,total)
+  if(cogs.signum()>0){
+   journalLine(cogsAccount,"تكلفة بضاعة فاتورة "+orderNumber,cogs,java.math.BigDecimal.ZERO)
+   journalLine(inventoryAccount,"تخفيض المخزون لفاتورة "+orderNumber,java.math.BigDecimal.ZERO,cogs)
+  }
+  c.prepareStatement("update orders set accounting_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,entryId);p.setString(2,orderId);p.executeUpdate()}
   val result=SaleResult(orderId,orderNumber,total.toPlainString(),paid.toPlainString(),"COMPLETED")
   c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED'))").use{p->
    p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()
