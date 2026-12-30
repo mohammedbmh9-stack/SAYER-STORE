@@ -149,6 +149,10 @@ fun StoreApplication(onLogout: () -> Unit) {
     }
 
     val current = profile
+    if (current?.is_active == true && current.role_code == "customer") {
+        CustomerPortalScreen(onLogout = onLogout)
+        return
+    }
     if (current == null || !current.is_active) {
         Column(Modifier.fillMaxSize().padding(24.dp),
             verticalArrangement = Arrangement.Center,
