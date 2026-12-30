@@ -97,7 +97,6 @@ private data class HomeCustomer(
     val email: String? = null,
     val address: String? = null,
     val notes: String? = null,
-    val opening_balance: Double = 0.0,
     val is_active: Boolean = true
 )
 
@@ -335,12 +334,14 @@ private fun DashboardScreen(
                 .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
         runCatching {
-            customerCount = SupabaseProvider.client.from("customers").select()
-                .decodeList<HomeCustomer>().size.toString()
+            customerCount = SupabaseProvider.client.from("customers")
+                .select(columns = Columns.list("id"))
+                .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
         runCatching {
-            saleCount = SupabaseProvider.client.from("sales").select()
-                .decodeList<HomeSale>().size.toString()
+            saleCount = SupabaseProvider.client.from("sales")
+                .select(columns = Columns.list("id"))
+                .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
     }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -645,7 +646,9 @@ private fun CustomersScreen() {
     suspend fun reload() {
         loading = true
         try {
-            val rows = SupabaseProvider.client.from("customers").select().decodeList<HomeCustomer>()
+            val rows = SupabaseProvider.client.from("customers")
+                .select(columns = Columns.list("id", "customer_number", "full_name", "phone", "email", "address", "notes", "is_active"))
+                .decodeList<HomeCustomer>()
             customers.clear()
             customers.addAll(rows.sortedBy { it.full_name.lowercase() })
         } finally { loading = false }
@@ -760,7 +763,6 @@ private fun CustomersScreen() {
                         customer.email?.let { Text(it) }
                         customer.address?.let { Text("العنوان: $it") }
                         customer.notes?.let { Text("ملاحظات: $it") }
-                        Text("الرصيد الافتتاحي: " + money(customer.opening_balance))
                         Text(if (customer.is_active) "نشط" else "متوقف")
                         OutlinedButton(
                             onClick = {
