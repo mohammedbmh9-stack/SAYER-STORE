@@ -37,9 +37,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
+import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -73,6 +76,14 @@ private data class HomeProduct(
     val track_stock: Boolean = true,
     val is_active: Boolean = true
 )
+
+private suspend fun loadHomeProducts(): List<HomeProduct> {
+    val response = SupabaseProvider.client.functions.invoke(
+        function = "store-operations",
+        body = buildJsonObject { put("action", "list_products") }
+    )
+    return Json { ignoreUnknownKeys = true }.decodeFromString(response.bodyAsText())
+}
 
 @Serializable
 private data class HomeCustomer(
@@ -419,7 +430,7 @@ private fun ProductsScreen(role: String) {
     suspend fun reload() {
         loading = true
         try {
-            val rows = SupabaseProvider.client.from("staff_products").select().decodeList<HomeProduct>()
+            val rows = loadHomeProducts()
             val categoryRows = SupabaseProvider.client.from("categories").select().decodeList<HomeCategory>()
             categories.clear()
             categories.addAll(categoryRows.filter { it.is_active }.sortedBy { it.name })
