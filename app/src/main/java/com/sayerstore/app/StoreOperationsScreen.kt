@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -95,10 +96,17 @@ private fun <T> ChoiceSelector(
     }
 }
 
+private data class SaleDraftLine(
+    val product: OpProduct,
+    val quantity: Double,
+    val unitPrice: Double
+)
+
 @Composable
 fun NewSaleForm(onCompleted: () -> Unit) {
-    val products = remember { mutableListOf<OpProduct>() }
-    val warehouses = remember { mutableListOf<OpWarehouse>() }
+    val products = remember { mutableStateListOf<OpProduct>() }
+    val warehouses = remember { mutableStateListOf<OpWarehouse>() }
+    val basket = remember { mutableStateListOf<SaleDraftLine>() }
     val scope = rememberCoroutineScope()
     var product by remember { mutableStateOf<OpProduct?>(null) }
     var warehouse by remember { mutableStateOf<OpWarehouse?>(null) }
@@ -112,12 +120,16 @@ fun NewSaleForm(onCompleted: () -> Unit) {
 
     LaunchedEffect(Unit) {
         try {
-            val productRows = SupabaseProvider.client.from("products").select().decodeList<OpProduct>()
-            products.addAll(productRows.filter { it.is_active })
+            products.addAll(
+                SupabaseProvider.client.from("products").select()
+                    .decodeList<OpProduct>().filter { it.is_active }
+            )
             product = products.firstOrNull()
             price = product?.sale_price?.toString() ?: ""
-            val warehouseRows = SupabaseProvider.client.from("warehouses").select().decodeList<OpWarehouse>()
-            warehouses.addAll(warehouseRows.filter { it.is_active })
+            warehouses.addAll(
+                SupabaseProvider.client.from("warehouses").select()
+                    .decodeList<OpWarehouse>().filter { it.is_active }
+            )
             warehouse = warehouses.firstOrNull { it.is_default } ?: warehouses.firstOrNull()
             if (warehouses.isEmpty()) message = "لا يوجد مستودع نشط. أنشئ مستودعاً أولاً."
             if (products.isEmpty()) message = "أضف منتجاً نشطاً أولاً."
@@ -131,46 +143,132 @@ fun NewSaleForm(onCompleted: () -> Unit) {
         return
     }
 
-    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    val parsedQuantity = quantity.toDoubleOrNull() ?: 0.0
+    val parsedPrice = price.toDoubleOrNull() ?: -1.0
+    val total = basket.sumOf { it.quantity * it.unitPrice }
+    val paymentOptions = listOf("cash", "bank_transfer", "card", "other")
+
+    Column(
+        Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
         Text("فاتورة بيع جديدة", style = MaterialTheme.typography.titleLarge)
+
         if (products.isNotEmpty()) {
-            ChoiceSelector("المنتج", product?.name ?: "اختر المنتج", products,
-                { it.name + (it.sku?.let { sku -> " · " + sku } ?: "") }) {
+            ChoiceSelector(
+                "المنتج",
+                product?.name ?: "اختر المنتج",
+                products,
+                { it.name + (it.sku?.let { sku -> " · " + sku } ?: "") }
+            ) {
                 product = it
                 price = it.sale_price.toString()
             }
         }
+
         if (warehouses.isNotEmpty()) {
             ChoiceSelector("المستودع", warehouse?.name ?: "اختر المستودع", warehouses, { it.name }) {
                 warehouse = it
             }
         }
-        OutlinedTextField(quantity, { quantity = it }, Modifier.fillMaxWidth(),
-            label = { Text("الكمية") }, singleLine = true)
-        OutlinedTextField(price, { price = it }, Modifier.fillMaxWidth(),
-            label = { Text("سعر الوحدة بالريال اليمني") }, singleLine = true)
-        OutlinedTextField(paid, { paid = it }, Modifier.fillMaxWidth(),
-            label = { Text("المبلغ المدفوع (0 للآجل)") }, singleLine = true)
-        ChoiceSelector("طريقة الدفع", paymentMethod, listOf("cash", "bank_transfer", "card", "other"),
-            { method -> when (method) {
+
+        OutlinedTextField(
+            value = quantity,
+            onValueChange = { quantity = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("الكمية") },
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = price,
+            onValueChange = { price = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("سعر الوحدة بالريال اليمني") },
+            singleLine = true
+        )
+
+        OutlinedButton(
+            onClick = {
+                val selected = product
+                if (selected == null || parsedQuantity <= 0.0 || parsedPrice < 0.0) {
+                    message = "اختر منتجاً وأدخل كمية وسعراً صحيحين."
+                } else {
+                    basket.add(SaleDraftLine(selected, parsedQuantity, parsedPrice))
+                    quantity = "1"
+                    price = selected.sale_price.toString()
+                    message = null
+                }
+            },
+            enabled = product != null && parsedQuantity > 0.0 && parsedPrice >= 0.0,
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("إضافة الصنف إلى الفاتورة") }
+
+        Text("أصناف الفاتورة: " + basket.size, style = MaterialTheme.typography.titleMedium)
+        basket.forEachIndexed { index, line ->
+            Card(Modifier.fillMaxWidth()) {
+                Row(
+                    Modifier.fillMaxWidth().padding(10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(line.product.name, style = MaterialTheme.typography.titleSmall)
+                        Text(
+                            line.quantity.toString() + " × " +
+                                formatOperationMoney(line.unitPrice) + " = " +
+                                formatOperationMoney(line.quantity * line.unitPrice)
+                        )
+                    }
+                    OutlinedButton(onClick = { basket.removeAt(index) }) {
+                        Text("حذف")
+                    }
+                }
+            }
+        }
+
+        Text(
+            "الإجمالي: " + formatOperationMoney(total),
+            style = MaterialTheme.typography.titleLarge
+        )
+
+        OutlinedTextField(
+            value = paid,
+            onValueChange = { paid = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("المبلغ المدفوع (0 للآجل)") },
+            singleLine = true
+        )
+
+        ChoiceSelector(
+            "طريقة الدفع",
+            when (paymentMethod) {
                 "cash" -> "نقداً"
                 "bank_transfer" -> "تحويل بنكي"
                 "card" -> "بطاقة"
                 else -> "أخرى"
-            } }) { paymentMethod = it }
-        val q = quantity.toDoubleOrNull() ?: 0.0
-        val p = price.toDoubleOrNull() ?: 0.0
-        Text("إجمالي الفاتورة: " + String.format(java.util.Locale.US, "%,.0f ر.ي", q * p))
+            },
+            paymentOptions,
+            { method ->
+                when (method) {
+                    "cash" -> "نقداً"
+                    "bank_transfer" -> "تحويل بنكي"
+                    "card" -> "بطاقة"
+                    else -> "أخرى"
+                }
+            }
+        ) { paymentMethod = it }
+
         Button(
             modifier = Modifier.fillMaxWidth(),
-            enabled = !busy && product != null && warehouse != null && q > 0 && p >= 0,
+            enabled = !busy && basket.isNotEmpty() && warehouse != null
+                && (paid.toDoubleOrNull() ?: -1.0) >= 0.0
+                && (paid.toDoubleOrNull() ?: 0.0) <= total,
             onClick = {
                 scope.launch {
                     busy = true
                     message = null
                     try {
                         val paidValue = paid.toDoubleOrNull() ?: 0.0
-                        require(paidValue >= 0 && paidValue <= q * p) { "المبلغ المدفوع غير صحيح." }
                         SupabaseProvider.client.functions.invoke(
                             function = "store-operations",
                             body = buildJsonObject {
@@ -183,17 +281,19 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                                 put("paid_amount", paidValue)
                                 put("payment_method", paymentMethod)
                                 put("items", buildJsonArray {
-                                    add(buildJsonObject {
-                                        put("product_id", product!!.id)
-                                        put("quantity", q)
-                                        put("unit_price", p)
-                                        put("discount_amount", 0)
-                                    })
+                                    basket.forEach { line ->
+                                        add(buildJsonObject {
+                                            put("product_id", line.product.id)
+                                            put("quantity", line.quantity)
+                                            put("unit_price", line.unitPrice)
+                                            put("discount_amount", 0)
+                                        })
+                                    }
                                 })
                             }
                         )
-                        message = "تم تسجيل البيع وتحديث المخزون مركزياً."
-                        quantity = "1"
+                        message = "تم تسجيل الفاتورة وتحديث المخزون مركزياً."
+                        basket.clear()
                         paid = "0"
                         onCompleted()
                     } catch (e: Exception) {
@@ -202,6 +302,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                 }
             }
         ) { Text(if (busy) "جارٍ تسجيل الفاتورة..." else "تأكيد البيع") }
+
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
