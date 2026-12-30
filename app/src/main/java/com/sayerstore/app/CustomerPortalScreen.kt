@@ -104,7 +104,7 @@ fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
                                 product.description?.takeIf { it.isNotBlank() }?.let {
                                     Text(it, style = MaterialTheme.typography.bodySmall)
                                 }
-                                Text("السعر: " + money(product.sale_price) + " · الوحدة: " + product.unit_name)
+                                Text("السعر: " + "%.0f".format(product.sale_price) + " ر.ي · الوحدة: " + product.unit_name)
                             }
                         }
                     }
