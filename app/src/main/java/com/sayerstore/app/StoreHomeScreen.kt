@@ -98,7 +98,8 @@ private enum class HomeTab(val title: String, val icon: String) {
     STOCK("المخزون", "▤"),
     SALES("المبيعات", "د."),
     CUSTOMERS("العملاء", "♙"),
-    PURCHASES("المشتريات", "⇧")
+    PURCHASES("المشتريات", "⇧"),
+    ACCOUNTING("المصروفات", "ر.ي")
 }
 
 @Composable
@@ -158,10 +159,14 @@ fun StoreApplication(onLogout: () -> Unit) {
 
     val isAdmin = current.role_code == "owner" || current.role_code == "manager"
     val canManagePurchases = current.role_code in listOf("owner", "manager", "accountant", "warehouse_keeper")
+    val canManageAccounting = current.role_code in listOf("owner", "manager", "accountant")
     Scaffold(
         bottomBar = {
             NavigationBar {
-                HomeTab.values().filter { it != HomeTab.PURCHASES || canManagePurchases }.forEach { tab ->
+                HomeTab.values().filter {
+                    (it != HomeTab.PURCHASES || canManagePurchases) &&
+                        (it != HomeTab.ACCOUNTING || canManageAccounting)
+                }.forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
@@ -197,15 +202,18 @@ fun StoreApplication(onLogout: () -> Unit) {
                     onSales = { selectedTab = HomeTab.SALES },
                     onCustomers = { selectedTab = HomeTab.CUSTOMERS },
                     onPurchases = { selectedTab = HomeTab.PURCHASES },
+                    onAccounting = { selectedTab = HomeTab.ACCOUNTING },
                     onEmployees = { showEmployees = true },
                     canManageEmployees = isAdmin,
-                    canManagePurchases = canManagePurchases
+                    canManagePurchases = canManagePurchases,
+                    canManageAccounting = canManageAccounting
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
                 HomeTab.STOCK -> StockScreen(role = current.role_code)
                 HomeTab.SALES -> SalesScreen()
                 HomeTab.CUSTOMERS -> CustomersScreen()
                 HomeTab.PURCHASES -> PurchaseManagementScreen()
+                HomeTab.ACCOUNTING -> ExpensesScreen()
             }
         }
     }
@@ -219,9 +227,11 @@ private fun DashboardScreen(
     onSales: () -> Unit,
     onCustomers: () -> Unit,
     onPurchases: () -> Unit,
+    onAccounting: () -> Unit,
     onEmployees: () -> Unit,
     canManageEmployees: Boolean,
-    canManagePurchases: Boolean
+    canManagePurchases: Boolean,
+    canManageAccounting: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -269,6 +279,11 @@ private fun DashboardScreen(
                 if (canManagePurchases) {
                     Button(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
                         Text("المشتريات والموردون")
+                    }
+                }
+                if (canManageAccounting) {
+                    Button(onClick = onAccounting, modifier = Modifier.fillMaxWidth()) {
+                        Text("المصروفات والحسابات")
                     }
                 }
                 if (canManageEmployees) {
