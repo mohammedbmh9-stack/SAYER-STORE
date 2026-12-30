@@ -392,11 +392,18 @@ private data class PurchaseRecord(
     val created_at: String
 )
 
+private data class PurchaseDraftLine(
+    val product: OpProduct,
+    val quantity: Double,
+    val unitCost: Double
+)
+
 @Composable
 fun PurchaseManagementScreen() {
-    val products = remember { mutableListOf<OpProduct>() }
-    val warehouses = remember { mutableListOf<OpWarehouse>() }
-    val suppliers = remember { mutableListOf<OpSupplier>() }
+    val products = remember { mutableStateListOf<OpProduct>() }
+    val warehouses = remember { mutableStateListOf<OpWarehouse>() }
+    val suppliers = remember { mutableStateListOf<OpSupplier>() }
+    val basket = remember { mutableStateListOf<PurchaseDraftLine>() }
     var purchaseHistory by remember { mutableStateOf<List<PurchaseRecord>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var product by remember { mutableStateOf<OpProduct?>(null) }
@@ -416,12 +423,18 @@ fun PurchaseManagementScreen() {
         products.clear()
         warehouses.clear()
         suppliers.clear()
-        products.addAll(SupabaseProvider.client.from("products").select()
-            .decodeList<OpProduct>().filter { it.is_active })
-        warehouses.addAll(SupabaseProvider.client.from("warehouses").select()
-            .decodeList<OpWarehouse>().filter { it.is_active })
-        suppliers.addAll(SupabaseProvider.client.from("suppliers").select()
-            .decodeList<OpSupplier>().filter { it.is_active })
+        products.addAll(
+            SupabaseProvider.client.from("products").select()
+                .decodeList<OpProduct>().filter { it.is_active }
+        )
+        warehouses.addAll(
+            SupabaseProvider.client.from("warehouses").select()
+                .decodeList<OpWarehouse>().filter { it.is_active }
+        )
+        suppliers.addAll(
+            SupabaseProvider.client.from("suppliers").select()
+                .decodeList<OpSupplier>().filter { it.is_active }
+        )
         purchaseHistory = SupabaseProvider.client.from("purchases").select()
             .decodeList<PurchaseRecord>().sortedByDescending { it.created_at }
         if (product == null) product = products.firstOrNull()
@@ -429,6 +442,7 @@ fun PurchaseManagementScreen() {
         if (supplier == null) supplier = suppliers.firstOrNull()
         if (cost.isBlank()) cost = product?.cost_price?.toString() ?: ""
     }
+
     LaunchedEffect(Unit) {
         try { reload() }
         catch (e: Exception) { message = e.message ?: "تعذر تحميل بيانات المشتريات." }
@@ -440,6 +454,10 @@ fun PurchaseManagementScreen() {
         return
     }
 
+    val parsedQuantity = quantity.toDoubleOrNull() ?: 0.0
+    val parsedCost = cost.toDoubleOrNull() ?: -1.0
+    val total = basket.sumOf { it.quantity * it.unitCost }
+
     LazyColumn(
         Modifier.fillMaxSize().padding(horizontal = 12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -448,10 +466,20 @@ fun PurchaseManagementScreen() {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("مورد جديد", style = MaterialTheme.typography.titleMedium)
-                    OutlinedTextField(supplierName, { supplierName = it }, Modifier.fillMaxWidth(),
-                        label = { Text("اسم المورد") }, singleLine = true)
-                    OutlinedTextField(supplierPhone, { supplierPhone = it }, Modifier.fillMaxWidth(),
-                        label = { Text("هاتف المورد") }, singleLine = true)
+                    OutlinedTextField(
+                        value = supplierName,
+                        onValueChange = { supplierName = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("اسم المورد") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = supplierPhone,
+                        onValueChange = { supplierPhone = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("هاتف المورد") },
+                        singleLine = true
+                    )
                     Button(
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !busy && supplierName.isNotBlank(),
@@ -461,7 +489,7 @@ fun PurchaseManagementScreen() {
                                 try {
                                     SupabaseProvider.client.from("suppliers").insert(buildJsonObject {
                                         put("name", supplierName.trim())
-                                        put("phone", supplierPhone.trim())
+                                        if (supplierPhone.isNotBlank()) put("phone", supplierPhone.trim())
                                         put("opening_balance", 0)
                                         put("is_active", true)
                                     })
@@ -478,48 +506,116 @@ fun PurchaseManagementScreen() {
                 }
             }
         }
+
         item {
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("استلام مشتريات", style = MaterialTheme.typography.titleLarge)
-                    if (suppliers.isNotEmpty()) ChoiceSelector("المورد", supplier?.name ?: "اختر المورد",
-                        suppliers, { it.name }) { supplier = it }
-                    else Text("أضف مورداً أولاً لتسجيل المشتريات.")
-                    if (products.isNotEmpty()) ChoiceSelector("المنتج", product?.name ?: "اختر المنتج",
-                        products, { it.name }) {
-                        product = it
-                        cost = it.cost_price.toString()
+                    Text("فاتورة مشتريات جديدة", style = MaterialTheme.typography.titleLarge)
+                    if (suppliers.isNotEmpty()) {
+                        ChoiceSelector("المورد", supplier?.name ?: "اختر المورد", suppliers, { it.name }) {
+                            supplier = it
+                        }
+                    } else {
+                        Text("أضف مورداً أولاً لتسجيل المشتريات.")
                     }
-                    if (warehouses.isNotEmpty()) ChoiceSelector("المستودع", warehouse?.name ?: "اختر المستودع",
-                        warehouses, { it.name }) { warehouse = it }
-                    OutlinedTextField(quantity, { quantity = it }, Modifier.fillMaxWidth(),
-                        label = { Text("الكمية المستلمة") }, singleLine = true)
-                    OutlinedTextField(cost, { cost = it }, Modifier.fillMaxWidth(),
-                        label = { Text("تكلفة الوحدة") }, singleLine = true)
-                    OutlinedTextField(paid, { paid = it }, Modifier.fillMaxWidth(),
-                        label = { Text("المبلغ المدفوع للمورد") }, singleLine = true)
-                    ChoiceSelector("طريقة الدفع", method, listOf("cash", "bank_transfer", "card", "other"),
-                        { value -> when(value) {
+                    if (products.isNotEmpty()) {
+                        ChoiceSelector("المنتج", product?.name ?: "اختر المنتج", products, { it.name }) {
+                            product = it
+                            cost = it.cost_price.toString()
+                        }
+                    }
+                    if (warehouses.isNotEmpty()) {
+                        ChoiceSelector("المستودع", warehouse?.name ?: "اختر المستودع", warehouses, { it.name }) {
+                            warehouse = it
+                        }
+                    }
+                    OutlinedTextField(
+                        value = quantity,
+                        onValueChange = { quantity = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("الكمية المستلمة") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = cost,
+                        onValueChange = { cost = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("تكلفة الوحدة") },
+                        singleLine = true
+                    )
+                    OutlinedButton(
+                        enabled = product != null && parsedQuantity > 0.0 && parsedCost >= 0.0,
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = {
+                            val selected = product
+                            if (selected != null) {
+                                basket.add(PurchaseDraftLine(selected, parsedQuantity, parsedCost))
+                                quantity = "1"
+                                cost = selected.cost_price.toString()
+                                message = null
+                            }
+                        }
+                    ) { Text("إضافة الصنف إلى المشتريات") }
+                    Text("أصناف الفاتورة: " + basket.size, style = MaterialTheme.typography.titleMedium)
+                    basket.forEachIndexed { index, line ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(line.product.name, style = MaterialTheme.typography.titleSmall)
+                                    Text(
+                                        line.quantity.toString() + " × " +
+                                            formatOperationMoney(line.unitCost) + " = " +
+                                            formatOperationMoney(line.quantity * line.unitCost)
+                                    )
+                                }
+                                OutlinedButton(onClick = { basket.removeAt(index) }) {
+                                    Text("حذف")
+                                }
+                            }
+                        }
+                    }
+                    Text("إجمالي المشتريات: " + formatOperationMoney(total),
+                        style = MaterialTheme.typography.titleLarge)
+                    OutlinedTextField(
+                        value = paid,
+                        onValueChange = { paid = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("المبلغ المدفوع للمورد") },
+                        singleLine = true
+                    )
+                    ChoiceSelector(
+                        "طريقة الدفع",
+                        when (method) {
                             "cash" -> "نقداً"
                             "bank_transfer" -> "تحويل بنكي"
                             "card" -> "بطاقة"
                             else -> "أخرى"
-                        } }) { method = it }
+                        },
+                        listOf("cash", "bank_transfer", "card", "other"),
+                        { value ->
+                            when (value) {
+                                "cash" -> "نقداً"
+                                "bank_transfer" -> "تحويل بنكي"
+                                "card" -> "بطاقة"
+                                else -> "أخرى"
+                            }
+                        }
+                    ) { method = it }
+
                     Button(
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !busy && supplier != null && product != null && warehouse != null
-                            && (quantity.toDoubleOrNull() ?: 0.0) > 0
-                            && (cost.toDoubleOrNull() ?: -1.0) >= 0,
+                        enabled = !busy && supplier != null && warehouse != null && basket.isNotEmpty()
+                            && (paid.toDoubleOrNull() ?: -1.0) >= 0.0
+                            && (paid.toDoubleOrNull() ?: 0.0) <= total,
                         onClick = {
                             scope.launch {
                                 busy = true
                                 try {
-                                    val q = quantity.toDouble()
-                                    val unitCost = cost.toDouble()
                                     val paidValue = paid.toDoubleOrNull() ?: 0.0
-                                    require(paidValue >= 0 && paidValue <= q * unitCost) {
-                                        "المبلغ المدفوع غير صحيح."
-                                    }
                                     SupabaseProvider.client.functions.invoke(
                                         function = "store-operations",
                                         body = buildJsonObject {
@@ -532,16 +628,19 @@ fun PurchaseManagementScreen() {
                                             put("paid_amount", paidValue)
                                             put("payment_method", method)
                                             put("items", buildJsonArray {
-                                                add(buildJsonObject {
-                                                    put("product_id", product!!.id)
-                                                    put("quantity", q)
-                                                    put("unit_cost", unitCost)
-                                                    put("discount_amount", 0)
-                                                })
+                                                basket.forEach { line ->
+                                                    add(buildJsonObject {
+                                                        put("product_id", line.product.id)
+                                                        put("quantity", line.quantity)
+                                                        put("unit_cost", line.unitCost)
+                                                        put("discount_amount", 0)
+                                                    })
+                                                }
                                             })
                                         }
                                     )
-                                    message = "تم استلام المشتريات وزيادة رصيد المخزون."
+                                    message = "تم استلام المشتريات وتحديث المخزون مركزياً."
+                                    basket.clear()
                                     quantity = "1"
                                     paid = "0"
                                     reload()
@@ -551,35 +650,28 @@ fun PurchaseManagementScreen() {
                             }
                         }
                     ) { Text(if (busy) "جارٍ تسجيل المشتريات..." else "تأكيد الاستلام") }
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                 }
             }
         }
-        item { message?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+
         item {
             Text("سجل المشتريات", style = MaterialTheme.typography.titleLarge)
         }
-        item {
-            if (purchaseHistory.isEmpty()) {
-                Text("لا توجد مشتريات مسجلة.")
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    purchaseHistory.take(30).forEach { purchase ->
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(purchase.purchase_number ?: purchase.id.take(8),
-                                    style = MaterialTheme.typography.titleMedium)
-                                Text("الإجمالي: " + formatOperationMoney(purchase.total_amount))
-                                Text("المدفوع: " + formatOperationMoney(purchase.paid_amount))
-                                Text("الحالة: " + purchase.status + " · " + purchase.created_at.take(10))
-                            }
-                        }
-                    }
+        items(purchaseHistory, key = { it.id }) { purchase ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(purchase.purchase_number ?: purchase.id.take(8),
+                        style = MaterialTheme.typography.titleMedium)
+                    Text("الإجمالي: " + formatOperationMoney(purchase.total_amount))
+                    Text("المدفوع: " + formatOperationMoney(purchase.paid_amount))
+                    Text("الحالة: " + purchase.status + " · " + purchase.created_at.take(10))
                 }
             }
         }
+        if (purchaseHistory.isEmpty()) item { Text("لا توجد مشتريات مسجلة.") }
     }
 }
-
 
 @Serializable
 private data class FinanceAccount(
