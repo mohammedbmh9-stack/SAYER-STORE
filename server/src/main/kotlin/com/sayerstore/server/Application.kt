@@ -29,7 +29,7 @@ fun Application.module() {
  val issuer=System.getenv("JWT_ISSUER")?:"sayer-store-local"
  install(Authentication){jwt("auth-jwt"){
   realm="SAYER STORE";verifier(JWT.require(Algorithm.HMAC256(secret)).withIssuer(issuer).build())
-  validate{c->if(!c.payload.subject.isNullOrBlank()&&!c.payload.getClaim("role").asString().isNullOrBlank())JWTPrincipal(c.payload) else null}
+  validate{credential->val sid=credential.payload.id;val subject=credential.payload.subject;if(!subject.isNullOrBlank()&&!credential.payload.getClaim("role").asString().isNullOrBlank()&&!sid.isNullOrBlank()&&Database.isSessionActive(sid))JWTPrincipal(credential.payload) else null}
  }}
  routing {
   get("/api/v1/health"){call.respond(mapOf("status" to "ok","service" to "sayer-store-local"))}
@@ -40,12 +40,21 @@ fun Application.module() {
    if(Database.isProvisioned()){call.respond(HttpStatusCode.Conflict,ApiMessage("تم تأسيس المالك مسبقاً."));return@post}
    if(req.fullName.isBlank()||req.email.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل الاسم والبريد وكلمة مرور لا تقل عن 12 حرفاً."));return@post}
    val user=Database.createOwner(req.fullName.trim(),req.email.trim().lowercase(),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
-   call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,secret,issuer)))
+   val sessionId=Database.createSession(user.id)\n   call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
   post("/api/v1/auth/login"){
-   val req=call.receive<LoginRequest>();val user=Database.findUser(req.email.trim().lowercase())
-   if(user==null||!user.active||!BCrypt.checkpw(req.password,user.passwordHash)){call.respond(HttpStatusCode.Unauthorized,ApiMessage("بيانات الدخول غير صحيحة أو الحساب موقوف."));return@post}
-   call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,secret,issuer)))
+   val req=call.receive<LoginRequest>()
+   val identifier=req.identifier.trim().lowercase()
+   val identifierHash=sha256Hex(identifier)
+   if(Database.loginBlocked(identifierHash)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
+   val user=Database.findUser(identifier)
+   if(user==null||!user.active||!BCrypt.checkpw(req.password,user.passwordHash)){
+    Database.recordLoginFailure(identifierHash)
+    call.respond(HttpStatusCode.Unauthorized,ApiMessage("بيانات الدخول غير صحيحة أو الحساب موقوف."));return@post
+   }
+   Database.clearLoginFailures(identifierHash)
+   val sessionId=Database.createSession(user.id)
+   call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
   authenticate("auth-jwt"){
    post("/api/v1/setup/identity"){
@@ -59,15 +68,50 @@ fun Application.module() {
     Database.saveIdentity(principal.payload.subject,r)
     call.respond(mapOf("saved" to true,"message" to "تم حفظ هوية المتجر على الخادم."))
    }
+   post("/api/v1/auth/logout"){
+    val p=call.principal<JWTPrincipal>()!!
+    val sessionId=p.payload.id
+    if(!sessionId.isNullOrBlank())Database.revokeSession(sessionId,p.payload.subject)
+    call.respond(mapOf("revoked" to true))
+   }
    get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
-   get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
-   get("/api/v1/products"){call.respond(mapOf("items" to Database.listProducts()))}
+   get("/api/v1/employees"){
+    if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@get}
+    call.respond(mapOf("items" to Database.listEmployees()))
+   }
+   post("/api/v1/employees"){
+    if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@post}
+    val p=call.principal<JWTPrincipal>()!!
+    val req=call.receive<EmployeeRequest>()
+    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("الاسم والبريد والرقم الوظيفي وكلمة المرور القوية مطلوبة."));return@post}
+    if(req.role=="ADMIN"&&!call.hasPermission("roles.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("تعيين مدير يتطلب المالك الرئيسي."));return@post}
+    val created=Database.createEmployee(p.payload.subject,req,BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
+    call.respond(HttpStatusCode.Created,created)
+   }
+   patch("/api/v1/employees/{id}/status"){
+    if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@patch}
+    val p=call.principal<JWTPrincipal>()!!
+    val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الموظف مطلوب."));return@patch}
+    val req=call.receive<EmployeeStatusRequest>()
+    Database.setEmployeeActive(p.payload.subject,id,req.active)
+    call.respond(mapOf("updated" to true,"active" to req.active))
+   }
+   patch("/api/v1/employees/{id}/role"){
+    if(!call.hasPermission("roles.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الأدوار."));return@patch}
+    val p=call.principal<JWTPrincipal>()!!
+    val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الموظف مطلوب."));return@patch}
+    val req=call.receive<EmployeeRoleRequest>()
+    Database.setEmployeeRole(p.payload.subject,id,req.role)
+    call.respond(mapOf("updated" to true,"role" to req.role))
+   }
+   get("/api/v1/dashboard/summary"){if(!call.hasPermission("dashboard.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية لوحة المتجر."));return@get};call.respond(Database.dashboardSummary())}
+   get("/api/v1/products"){if(!call.hasPermission("products.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية عرض المنتجات."));return@get};call.respond(mapOf("items" to Database.listProducts()))}
    get("/api/v1/sales"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المبيعات."));return@get}
+    if(!call.hasPermission("sales.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المبيعات."));return@get}
     call.respond(mapOf("items" to Database.listSales()))
    }
    post("/api/v1/sales"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل البيع."));return@post}
+    if(!call.hasPermission("sales.create")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل البيع."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val request=call.receive<SaleRequest>()
     if(request.items.isEmpty()||request.items.size>100||request.idempotencyKey.length<16||request.items.any{it.quantity<=0}||request.paidAmount<0){
@@ -77,35 +121,35 @@ fun Application.module() {
    }
 
    post("/api/v1/products"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
+    if(!call.hasPermission("inventory.adjust")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
     val r=call.receive<ProductRequest>()
     if(r.sku.isBlank()||r.name.isBlank()||r.salePrice<0||r.costPrice<0||r.minStock<0){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من رمز الصنف واسمه وأسعاره وكميته الدنيا."));return@post}
     call.respond(HttpStatusCode.Created,Database.createProduct(r))
    }
-   get("/api/v1/categories"){call.respond(mapOf("items" to Database.listCategories()))}
+   get("/api/v1/categories"){if(!call.hasPermission("products.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية عرض الأقسام."));return@get};call.respond(mapOf("items" to Database.listCategories()))}
    post("/api/v1/categories"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الأقسام."));return@post}
+    if(!call.hasPermission("products.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الأقسام."));return@post}
     val r=call.receive<CategoryRequest>()
     if(r.code.isBlank()||r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("رمز القسم واسمه مطلوبان."));return@post}
     call.respond(HttpStatusCode.Created,Database.createCategory(r))
    }
-   get("/api/v1/warehouses"){call.respond(mapOf("items" to Database.listWarehouses()))}
+   get("/api/v1/warehouses"){if(!call.hasPermission("inventory.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية عرض المخازن."));return@get};call.respond(mapOf("items" to Database.listWarehouses()))}
    get("/api/v1/suppliers"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض الموردين."));return@get}
+    if(!call.hasPermission("suppliers.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض الموردين."));return@get}
     call.respond(mapOf("items" to Database.listSuppliers()))
    }
    post("/api/v1/suppliers"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إضافة الموردين."));return@post}
+    if(!call.hasPermission("suppliers.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إضافة الموردين."));return@post}
     val r=call.receive<SupplierRequest>()
     if(r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم المورد مطلوب."));return@post}
     call.respond(HttpStatusCode.Created,Database.createSupplier(r))
    }
    get("/api/v1/purchases"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المشتريات."));return@get}
+    if(!call.hasPermission("purchases.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المشتريات."));return@get}
     call.respond(mapOf("items" to Database.listPurchases()))
    }
    post("/api/v1/purchases/receive"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية استلام المشتريات."));return@post}
+    if(!call.hasPermission("purchases.receive")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية استلام المشتريات."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val r=call.receive<PurchaseRequest>()
     if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length<16||r.items.any{it.quantity<=0||it.unitCost<0}||r.paidAmount<0||r.discountAmount<0){
@@ -116,17 +160,17 @@ fun Application.module() {
 
    get("/api/v1/customers"){call.respond(mapOf("items" to Database.listCustomers()))}
    post("/api/v1/customers"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة العملاء."));return@post}
+    if(!call.hasPermission("customers.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة العملاء."));return@post}
     val r=call.receive<CustomerRequest>()
     if(r.fullName.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم العميل مطلوب."));return@post}
     call.respond(HttpStatusCode.Created,Database.createCustomer(r))
    }
    get("/api/v1/inventory/stock"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المخزون."));return@get}
+    if(!call.hasPermission("inventory.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المخزون."));return@get}
     call.respond(mapOf("items" to Database.listStock()))
    }
    post("/api/v1/inventory/adjustments"){
-    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسوية المخزون."));return@post}
+    if(!call.hasPermission("categories.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسوية المخزون."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val r=call.receive<StockAdjustmentRequest>()
     if(r.idempotencyKey.length<16||r.quantityDelta==0.0||r.notes.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("مفتاح العملية والكمية والسبب مطلوبة."));return@post}
@@ -136,10 +180,15 @@ fun Application.module() {
  }
 }
 private fun ApplicationCall.hasRole(vararg roles:String):Boolean=principal<JWTPrincipal>()?.payload?.getClaim("role")?.asString() in roles
-private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create().withIssuer(issuer).withSubject(id).withClaim("role",role).withIssuedAt(Date()).withExpiresAt(Date(System.currentTimeMillis()+8*60*60*1000)).sign(Algorithm.HMAC256(secret))
+private suspend fun ApplicationCall.hasPermission(permission:String):Boolean{
+ val userId=principal<JWTPrincipal>()?.payload?.subject?:return false
+ return kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO){Database.hasPermission(userId,permission)}
+}
+private fun sha256Hex(value:String):String=MessageDigest.getInstance("SHA-256").digest(value.toByteArray()).joinToString(""){"%02x".format(it)}
+private fun token(id:String,role:String,sessionId:String,secret:String,issuer:String)=JWT.create().withIssuer(issuer).withSubject(id).withClaim("role",role).withJWTId(sessionId).withIssuedAt(Date()).withExpiresAt(Date(System.currentTimeMillis()+8*60*60*1000)).sign(Algorithm.HMAC256(secret))
 @Serializable data class ApiMessage(val message:String)
 @Serializable data class SetupOwnerRequest(val fullName:String,val email:String,val password:String,val bootstrapToken:String)
-@Serializable data class LoginRequest(val email:String,val password:String)
+@Serializable data class LoginRequest(val identifier:String,val password:String)
 @Serializable data class OwnerResponse(val id:String,val fullName:String,val role:String,val token:String)
 @Serializable data class LoginResponse(val id:String,val fullName:String,val role:String,val token:String)
 @Serializable data class ProductRequest(val sku:String,val barcode:String?=null,val name:String,val categoryId:String?=null,val description:String?=null,val costPrice:Double,val salePrice:Double,val discountPrice:Double?=null,val unitName:String="قطعة",val minStock:Double=0.0,val trackStock:Boolean=true)
@@ -156,4 +205,4 @@ private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create(
 @Serializable data class PurchaseRequest(val supplierId:String,val warehouseId:String,val paidAmount:Double,val discountAmount:Double=0.0,val paymentMethod:String="cash",val items:List<PurchaseLineRequest>,val idempotencyKey:String,val notes:String?=null)
 @Serializable data class PurchaseResult(val purchaseId:String,val purchaseNumber:String,val totalAmount:String,val paidAmount:String,val status:String,val replayed:Boolean=false)
 @Serializable data class PurchaseDto(val id:String,val purchaseNumber:String,val supplierName:String,val totalAmount:String,val paidAmount:String,val status:String,val createdAt:String)
-@Serializable data class StoreIdentityRequest(val storeName:String,val description:String?=null,val phone:String?=null,val address:String?=null,val city:String?=null,val primaryColor:String,val secondaryColor:String,val accentColor:String)
+@Serializable data class EmployeeRoleRequest(val role:String)\n@Serializable data class EmployeeStatusRequest(val active:Boolean)\n@Serializable data class StoreIdentityRequest(val storeName:String,val description:String?=null,val phone:String?=null,val address:String?=null,val city:String?=null,val primaryColor:String,val secondaryColor:String,val accentColor:String)
