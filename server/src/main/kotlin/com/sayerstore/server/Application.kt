@@ -33,7 +33,7 @@ fun Application.module() {
  }}
  routing {
   get("/api/v1/health"){call.respond(mapOf("status" to "ok","service" to "sayer-store-local"))}
-  get("/api/v1/setup/status"){call.respond(mapOf("setupRequired" to !Database.isProvisioned()))}
+  get("/api/v1/setup/status"){call.respond(mapOf("setupRequired" to !Database.isProvisioned(),"ownerRequired" to !Database.isProvisioned(),"identityRequired" to Database.identityRequired()))}
   post("/api/v1/setup/owner"){
    val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
    if(bootstrap.length<24||!MessageDigest.isEqual(bootstrap.toByteArray(),req.bootstrapToken.toByteArray())){call.respond(HttpStatusCode.Forbidden,ApiMessage("رمز التأسيس غير صحيح."));return@post}
@@ -48,6 +48,17 @@ fun Application.module() {
    call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,secret,issuer)))
   }
   authenticate("auth-jwt"){
+   post("/api/v1/setup/identity"){
+    if(!call.hasRole("SUPER_ADMIN")){call.respond(HttpStatusCode.Forbidden,ApiMessage("إعداد هوية المتجر متاح للمالك فقط."));return@post}
+    val r=call.receive<StoreIdentityRequest>()
+    val hex=Regex("^#[0-9A-Fa-f]{6}$")
+    if(r.storeName.isBlank()||!hex.matches(r.primaryColor)||!hex.matches(r.secondaryColor)||!hex.matches(r.accentColor)){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم المتجر والألوان بصيغة HEX من ست خانات مطلوبة."));return@post
+    }
+    val principal=call.principal<JWTPrincipal>()!!
+    Database.saveIdentity(principal.payload.subject,r)
+    call.respond(mapOf("saved" to true,"message" to "تم حفظ هوية المتجر على الخادم."))
+   }
    get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
    get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
    get("/api/v1/products"){call.respond(Database.listProducts())}
@@ -97,3 +108,4 @@ private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create(
 @Serializable data class CategoryRequest(val code:String,val name:String,val description:String?=null,val parentId:String?=null)
 @Serializable data class CustomerRequest(val fullName:String,val phone:String?=null,val email:String?=null,val notes:String?=null)
 @Serializable data class StockAdjustmentRequest(val warehouseId:String,val productId:String,val quantityDelta:Double,val notes:String,val idempotencyKey:String)
+@Serializable data class StoreIdentityRequest(val storeName:String,val description:String?=null,val phone:String?=null,val address:String?=null,val city:String?=null,val primaryColor:String,val secondaryColor:String,val accentColor:String)
