@@ -121,6 +121,7 @@ fun StoreApplication(onLogout: () -> Unit) {
     var selectedTab by remember { mutableStateOf(HomeTab.DASHBOARD) }
     var showEmployees by remember { mutableStateOf(false) }
     var showCategories by remember { mutableStateOf(false) }
+    var showReports by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
@@ -158,6 +159,17 @@ fun StoreApplication(onLogout: () -> Unit) {
         return
     }
 
+    if (showReports) {
+        Column(Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showReports = false },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("العودة إلى لوحة المتجر") }
+            ReportsScreen()
+        }
+        return
+    }
+
     if (showCategories) {
         Column(Modifier.fillMaxSize()) {
             OutlinedButton(
@@ -184,6 +196,7 @@ fun StoreApplication(onLogout: () -> Unit) {
     val canManagePurchases = current.role_code in listOf("owner", "manager", "accountant", "warehouse_keeper")
     val canManageAccounting = current.role_code in listOf("owner", "manager", "accountant")
     val canManageCategories = current.role_code in listOf("owner", "manager", "warehouse_keeper")
+    val canViewReports = current.role_code in listOf("owner", "manager", "accountant")
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -228,11 +241,13 @@ fun StoreApplication(onLogout: () -> Unit) {
                     onPurchases = { selectedTab = HomeTab.PURCHASES },
                     onAccounting = { selectedTab = HomeTab.ACCOUNTING },
                     onCategories = { showCategories = true },
+                    onReports = { showReports = true },
                     onEmployees = { showEmployees = true },
                     canManageEmployees = isAdmin,
                     canManagePurchases = canManagePurchases,
                     canManageAccounting = canManageAccounting,
-                    canManageCategories = canManageCategories
+                    canManageCategories = canManageCategories,
+                    canViewReports = canViewReports
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
                 HomeTab.STOCK -> StockScreen(role = current.role_code)
@@ -255,11 +270,13 @@ private fun DashboardScreen(
     onPurchases: () -> Unit,
     onAccounting: () -> Unit,
     onCategories: () -> Unit,
+    onReports: () -> Unit,
     onEmployees: () -> Unit,
     canManageEmployees: Boolean,
     canManagePurchases: Boolean,
     canManageAccounting: Boolean,
-    canManageCategories: Boolean
+    canManageCategories: Boolean,
+    canViewReports: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -317,6 +334,11 @@ private fun DashboardScreen(
                 if (canManageCategories) {
                     OutlinedButton(onClick = onCategories, modifier = Modifier.fillMaxWidth()) {
                         Text("إدارة تصنيفات المنتجات")
+                    }
+                }
+                if (canViewReports) {
+                    OutlinedButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
+                        Text("التقارير التشغيلية")
                     }
                 }
                 if (canManageEmployees) {
@@ -730,5 +752,84 @@ private fun CategoriesScreen() {
             }
         }
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+
+@Serializable
+private data class ReportSale(
+    val total_amount: Double,
+    val paid_amount: Double,
+    val created_at: String
+)
+
+@Serializable
+private data class ReportPurchase(
+    val total_amount: Double,
+    val paid_amount: Double,
+    val created_at: String
+)
+
+@Serializable
+private data class ReportExpense(
+    val amount: Double,
+    val expense_date: String
+)
+
+@Composable
+private fun ReportsScreen() {
+    var sales by remember { mutableStateOf<List<ReportSale>>(emptyList()) }
+    var purchases by remember { mutableStateOf<List<ReportPurchase>>(emptyList()) }
+    var expenses by remember { mutableStateOf<List<ReportExpense>>(emptyList()) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val month = java.time.LocalDate.now().toString().take(7)
+
+    LaunchedEffect(Unit) {
+        try {
+            sales = SupabaseProvider.client.from("sales").select()
+                .decodeList<ReportSale>().filter { it.created_at.startsWith(month) }
+            purchases = SupabaseProvider.client.from("purchases").select()
+                .decodeList<ReportPurchase>().filter { it.created_at.startsWith(month) }
+            expenses = SupabaseProvider.client.from("expenses").select()
+                .decodeList<ReportExpense>().filter { it.expense_date.startsWith(month) }
+        } catch (e: Exception) {
+            error = e.message ?: "تعذر تحميل التقرير."
+        } finally {
+            loading = false
+        }
+    }
+
+    if (loading) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+        return
+    }
+
+    val salesTotal = sales.sumOf { it.total_amount }
+    val salesPaid = sales.sumOf { it.paid_amount }
+    val purchaseTotal = purchases.sumOf { it.total_amount }
+    val expensesTotal = expenses.sumOf { it.amount }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("التقرير التشغيلي الشهري", style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold)
+        Text("الفترة: $month · الريال اليمني")
+        MetricCard("عدد الفواتير", sales.size.toString(), Modifier.fillMaxWidth())
+        MetricCard("إجمالي المبيعات", money(salesTotal), Modifier.fillMaxWidth())
+        MetricCard("المبالغ المحصلة", money(salesPaid), Modifier.fillMaxWidth())
+        MetricCard("المتبقي من المبيعات", money((salesTotal - salesPaid).coerceAtLeast(0.0)), Modifier.fillMaxWidth())
+        MetricCard("إجمالي المشتريات", money(purchaseTotal), Modifier.fillMaxWidth())
+        MetricCard("إجمالي المصروفات", money(expensesTotal), Modifier.fillMaxWidth())
+        Text(
+            "هذه أرقام تشغيلية من السجلات الحالية وليست قائمة دخل أو صافي ربح معتمداً. " +
+                "لم تكتمل بعد تكلفة البضاعة المباعة وربط جميع المشتريات والمبيعات بدفتر الأستاذ.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
