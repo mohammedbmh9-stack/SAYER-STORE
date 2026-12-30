@@ -28,11 +28,30 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
-import com.sayerstore.app.ui.theme.SayerStoreTheme
 import com.sayerstore.app.data.sync.StoreSyncScheduler
+import com.sayerstore.app.ui.theme.SayerStoreTheme
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.rpc
 import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+private enum class AccessType(val title: String) {
+    OWNER("المالك / المدير"),
+    STAFF("الموظف"),
+    CUSTOMER("العميل")
+}
+
+@Serializable
+private data class LoginProfile(
+    val id: String,
+    val full_name: String? = null,
+    val role_code: String,
+    val is_active: Boolean
+)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +61,7 @@ class MainActivity : ComponentActivity() {
             SayerStoreTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
                     Surface(modifier = Modifier.fillMaxSize()) {
-                        StaffAuthenticationScreen()
+                        AuthenticationGate()
                     }
                 }
             }
@@ -51,13 +70,23 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun StaffAuthenticationScreen() {
+private fun AuthenticationGate() {
     val scope = rememberCoroutineScope()
+    var accessType by remember { mutableStateOf(AccessType.OWNER) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var fullName by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+    var creatingAccount by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
+
+    fun showMessage(value: String, isError: Boolean = false) {
+        message = value
+        messageIsError = isError
+    }
 
     if (signedIn) {
         StoreApplication(onLogout = {
@@ -65,6 +94,7 @@ private fun StaffAuthenticationScreen() {
                 busy = true
                 runCatching { SupabaseProvider.client.auth.signOut() }
                 signedIn = false
+                password = ""
                 busy = false
             }
         })
@@ -72,49 +102,151 @@ private fun StaffAuthenticationScreen() {
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp),
+        modifier = Modifier.fillMaxSize().padding(horizontal = 24.dp, vertical = 20.dp),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Text("SAYER STORE", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold)
-        Text("دخول الموظفين", style = MaterialTheme.typography.titleMedium)
-        Spacer(Modifier.height(28.dp))
-        OutlinedTextField(
-            value = email,
-            onValueChange = { email = it.trim() },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("البريد الإلكتروني") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+        Text("إدارة متجرك والتسوق من مكان واحد", style = MaterialTheme.typography.titleMedium)
+        Spacer(Modifier.height(22.dp))
+
+        AccessType.values().forEach { type ->
+            if (type == accessType) {
+                Button(onClick = { }, modifier = Modifier.fillMaxWidth(), enabled = false) {
+                    Text(type.title)
+                }
+            } else {
+                OutlinedButton(onClick = {
+                    accessType = type
+                    creatingAccount = false
+                    message = null
+                }, modifier = Modifier.fillMaxWidth()) { Text(type.title) }
+            }
+        }
+
+        Spacer(Modifier.height(16.dp))
+        Text(
+            when (accessType) {
+                AccessType.OWNER -> "دخول مالك المتجر أو المدير"
+                AccessType.STAFF -> "دخول الموظفين بحساباتهم وصلاحياتهم"
+                AccessType.CUSTOMER -> "دخول العميل أو إنشاء حساب عميل"
+            },
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
         )
-        Spacer(Modifier.height(12.dp))
+
+        if (creatingAccount && accessType != AccessType.STAFF) {
+            OutlinedTextField(
+                value = fullName, onValueChange = { fullName = it },
+                modifier = Modifier.fillMaxWidth(), label = { Text("الاسم الكامل") }, singleLine = true
+            )
+            if (accessType == AccessType.CUSTOMER) {
+                Spacer(Modifier.height(8.dp))
+                OutlinedTextField(
+                    value = phone, onValueChange = { phone = it },
+                    modifier = Modifier.fillMaxWidth(), label = { Text("رقم الهاتف (اختياري)") },
+                    singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone)
+                )
+            }
+        }
+
+        Spacer(Modifier.height(10.dp))
         OutlinedTextField(
-            value = password,
-            onValueChange = { password = it },
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("كلمة المرور") },
-            singleLine = true,
-            visualTransformation = PasswordVisualTransformation(),
+            value = email, onValueChange = { email = it.trim() },
+            modifier = Modifier.fillMaxWidth(), label = { Text("البريد الإلكتروني") },
+            singleLine = true, keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email)
+        )
+        Spacer(Modifier.height(8.dp))
+        OutlinedTextField(
+            value = password, onValueChange = { password = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("كلمة المرور") },
+            singleLine = true, visualTransformation = PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
-        Spacer(Modifier.height(16.dp))
+
+        Spacer(Modifier.height(14.dp))
         Button(
             onClick = {
                 message = null
                 scope.launch {
                     busy = true
                     try {
-                        require(BuildConfig.SUPABASE_URL.isNotBlank()) { "إعداد رابط Supabase غير مكتمل." }
-                        require(BuildConfig.SUPABASE_PUBLISHABLE_KEY.isNotBlank()) { "مفتاح Supabase غير مضبوط." }
-                        require(email.contains("@")) { "أدخل بريداً إلكترونياً صحيحاً." }
-                        require(password.isNotBlank()) { "أدخل كلمة المرور." }
-                        SupabaseProvider.client.auth.signInWith(Email) {
-                            this.email = email
-                            this.password = password
+                        require(BuildConfig.SUPABASE_URL.startsWith("https://")) { "إعداد الاتصال السحابي غير صحيح." }
+                        require(email.contains("@") && email.length <= 254) { "أدخل بريداً إلكترونياً صحيحاً." }
+                        require(password.length >= 8) { "كلمة المرور يجب ألا تقل عن 8 أحرف." }
+                        val client = SupabaseProvider.client
+                        if (creatingAccount) {
+                            require(accessType != AccessType.STAFF) { "إنشاء حساب الموظف يتم بدعوة من إدارة المتجر." }
+                            require(fullName.trim().length >= 2) { "أدخل الاسم الكامل." }
+                            client.auth.signUpWith(Email) {
+                                this.email = email
+                                this.password = password
+                                data = buildJsonObject { put("full_name", fullName.trim()) }
+                            }
+                            val sessionAvailable = client.auth.currentUserOrNull() != null
+                            if (sessionAvailable) {
+                                if (accessType == AccessType.OWNER) {
+                                    client.postgrest.rpc("claim_first_store_owner", buildJsonObject {
+                                        put("p_full_name", fullName.trim())
+                                    })
+                                    showMessage("تم إنشاء حساب مالك المتجر. مرحباً بك.")
+                                } else {
+                                    client.postgrest.rpc("register_customer_account", buildJsonObject {
+                                        put("p_full_name", fullName.trim())
+                                        put("p_phone", phone.trim())
+                                    })
+                                    showMessage("تم إنشاء حساب العميل بنجاح.")
+                                }
+                                signedIn = true
+                            } else {
+                                showMessage("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتفعيل الحساب، ثم ارجع وسجّل الدخول.")
+                                creatingAccount = false
+                            }
+                        } else {
+                            client.auth.signInWith(Email) {
+                                this.email = email
+                                this.password = password
+                            }
+                            val userId = client.auth.currentUserOrNull()?.id
+                                ?: throw IllegalStateException("تعذر التحقق من جلسة الدخول.")
+                            val profile = client.from("profiles").select()
+                                .decodeList<LoginProfile>().firstOrNull { it.id == userId }
+                                ?: throw IllegalStateException("لم يتم العثور على ملف الحساب.")
+                            when (accessType) {
+                                AccessType.OWNER -> {
+                                    if (profile.role_code == "pending") {
+                                        client.postgrest.rpc("claim_first_store_owner", buildJsonObject {
+                                            put("p_full_name", profile.full_name ?: fullName.trim())
+                                        })
+                                    } else {
+                                        require(profile.role_code in listOf("owner", "manager")) {
+                                            "هذا الحساب ليس حساب مالك أو مدير."
+                                        }
+                                    }
+                                }
+                                AccessType.STAFF -> require(profile.role_code in listOf(
+                                    "accountant", "warehouse_keeper", "salesperson", "manager", "owner"
+                                )) { "هذا الحساب غير مسجل كحساب موظف." }
+                                AccessType.CUSTOMER -> {
+                                    if (profile.role_code == "pending") {
+                                        require(fullName.trim().length >= 2) { "أدخل اسمك لإكمال تسجيل حساب العميل." }
+                                        client.postgrest.rpc("register_customer_account", buildJsonObject {
+                                            put("p_full_name", fullName.trim())
+                                            put("p_phone", phone.trim())
+                                        })
+                                    } else {
+                                        require(profile.role_code == "customer") { "هذا الحساب ليس حساب عميل." }
+                                    }
+                                }
+                            }
+                            require(profile.is_active || profile.role_code == "pending") {
+                                "الحساب غير مفعّل. تواصل مع مالك المتجر."
+                            }
+                            signedIn = true
                         }
-                        signedIn = true
                     } catch (error: Exception) {
-                        message = error.message ?: "تعذر تسجيل الدخول. تحقق من البيانات والاتصال."
+                        runCatching { SupabaseProvider.client.auth.signOut() }
+                        showMessage(error.message ?: "تعذر إكمال العملية. تحقق من البيانات والاتصال.", true)
                     } finally {
                         busy = false
                     }
@@ -124,9 +256,23 @@ private fun StaffAuthenticationScreen() {
             enabled = !busy
         ) {
             if (busy) CircularProgressIndicator()
-            else Text("تسجيل الدخول")
+            else Text(if (creatingAccount) "إنشاء الحساب" else "تسجيل الدخول")
         }
+
+        if (accessType != AccessType.STAFF) {
+            TextButton(
+                enabled = !busy,
+                onClick = {
+                    creatingAccount = !creatingAccount
+                    message = null
+                }
+            ) {
+                Text(if (creatingAccount) "لدي حساب بالفعل — تسجيل الدخول" else "إنشاء حساب جديد")
+            }
+        }
+
         TextButton(
+            enabled = !busy,
             onClick = {
                 message = null
                 scope.launch {
@@ -134,20 +280,21 @@ private fun StaffAuthenticationScreen() {
                     try {
                         require(email.contains("@")) { "أدخل بريدك الإلكتروني أولاً." }
                         SupabaseProvider.client.auth.resetPasswordForEmail(email)
-                        message = "إذا كان البريد مسجلاً، ستصلك رسالة إعادة تعيين كلمة المرور."
+                        showMessage("إذا كان البريد مسجلاً، ستصلك رسالة إعادة تعيين كلمة المرور.")
                     } catch (error: Exception) {
-                        message = error.message ?: "تعذر إرسال طلب إعادة التعيين."
-                    } finally {
-                        busy = false
-                    }
+                        showMessage(error.message ?: "تعذر إرسال طلب إعادة التعيين.", true)
+                    } finally { busy = false }
                 }
-            },
-            enabled = !busy
+            }
         ) { Text("نسيت كلمة المرور؟") }
 
         message?.let {
             Spacer(Modifier.height(8.dp))
-            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
+            Text(
+                it,
+                color = if (messageIsError) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodySmall
+            )
         }
     }
 }
