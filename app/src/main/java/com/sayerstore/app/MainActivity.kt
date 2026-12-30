@@ -57,7 +57,7 @@ private fun StaffAuthenticationScreen() {
     var message by remember { mutableStateOf<String?>(null) }
 
     if (signedIn) {
-        EmployeeManagementScreen(onLogout = {
+        StoreApplication(onLogout = {
             scope.launch {
                 busy = true
                 runCatching { SupabaseProvider.client.auth.signOut() }
