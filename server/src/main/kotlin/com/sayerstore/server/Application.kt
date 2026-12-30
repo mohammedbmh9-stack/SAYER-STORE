@@ -145,6 +145,28 @@ fun Application.module() {
     if(r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم المورد مطلوب."));return@post}
     call.respond(HttpStatusCode.Created,Database.createSupplier(r))
    }
+   get("/api/v1/expenses"){
+    if(!call.hasPermission("accounting.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المصروفات."));return@get}
+    call.respond(mapOf("items" to Database.listExpenses()))
+   }
+   post("/api/v1/expenses"){
+    if(!call.hasPermission("accounting.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل المصروفات."));return@post}
+    val p=call.principal<JWTPrincipal>()!!
+    val request=call.receive<ExpenseRequest>()
+    if(request.amount<=0||request.description.isBlank()||request.expenseCode.isBlank()||request.idempotencyKey.length<16){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل قيمة المصروف ووصفه ورمزه ومفتاح العملية."));return@post
+    }
+    call.respond(Database.createExpense(p.payload.subject,request))
+   }
+   get("/api/v1/reports/summary"){
+    if(!call.hasPermission("reports.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض التقارير."));return@get}
+    val from=call.request.queryParameters["from"]?:java.time.LocalDate.now(java.time.ZoneId.of("Asia/Aden")).withDayOfMonth(1).toString()
+    val to=call.request.queryParameters["to"]?:java.time.LocalDate.now(java.time.ZoneId.of("Asia/Aden")).toString()
+    val start=runCatching{java.time.LocalDate.parse(from)}.getOrElse{call.respond(HttpStatusCode.BadRequest,ApiMessage("تاريخ البداية غير صحيح."));return@get}
+    val end=runCatching{java.time.LocalDate.parse(to)}.getOrElse{call.respond(HttpStatusCode.BadRequest,ApiMessage("تاريخ النهاية غير صحيح."));return@get}
+    if(end.isBefore(start)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تاريخ النهاية يسبق البداية."));return@get}
+    call.respond(Database.financialSummary(start,end))
+   }
    get("/api/v1/purchases"){
     if(!call.hasPermission("purchases.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المشتريات."));return@get}
     call.respond(mapOf("items" to Database.listPurchases()))
@@ -206,6 +228,10 @@ private fun token(id:String,role:String,sessionId:String,secret:String,issuer:St
 @Serializable data class SupplierRequest(val name:String,val phone:String?=null,val email:String?=null)
 @Serializable data class SupplierDto(val id:String,val name:String,val phone:String?,val email:String?,val active:Boolean)
 @Serializable data class PurchaseLineRequest(val productId:String,val quantity:Double,val unitCost:Double)
+@Serializable data class ExpenseRequest(val expenseCode:String,val amount:Double,val description:String,val expenseDate:String,val paymentMethod:String="cash",val idempotencyKey:String)
+@Serializable data class ExpenseResult(val expenseId:String,val expenseNumber:String,val amount:String,val journalEntryId:String,val replayed:Boolean=false)
+@Serializable data class ExpenseDto(val id:String,val expenseNumber:String,val accountName:String,val amount:String,val description:String,val expenseDate:String)
+@Serializable data class FinancialSummary(val from:String,val to:String,val salesCount:Long,val revenue:String,val collected:String,val receivables:String,val cogs:String,val operatingExpenses:String,val grossProfit:String,val netProfit:String,val purchaseCount:Long,val purchasesTotal:String)
 @Serializable data class PurchaseRequest(val supplierId:String,val warehouseId:String,val paidAmount:Double,val discountAmount:Double=0.0,val paymentMethod:String="cash",val items:List<PurchaseLineRequest>,val idempotencyKey:String,val notes:String?=null)
 @Serializable data class PurchaseResult(val purchaseId:String,val purchaseNumber:String,val totalAmount:String,val paidAmount:String,val status:String,val replayed:Boolean=false)
 @Serializable data class PurchaseDto(val id:String,val purchaseNumber:String,val supplierName:String,val totalAmount:String,val paidAmount:String,val status:String,val createdAt:String)

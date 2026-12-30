@@ -311,6 +311,56 @@ object Database {
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'PURCHASE_RECEIVED','purchases',?::uuid,jsonb_build_object('purchaseNumber',?,'total',?,'paid',?))").use{p->p.setString(1,actor);p.setString(2,purchaseId);p.setString(3,number);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()}
   result
  }
+ fun createExpense(actor:String,r:ExpenseRequest):ExpenseResult=tx{c->
+  c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
+  c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId' from idempotency_keys where key=?").use{p->
+   p.setString(1,r.idempotencyKey)
+   p.executeQuery().use{q->if(q.next()){
+    check(q.getString(1)==actor&&q.getString(2)=="EXPENSE_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    return@tx ExpenseResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
+   }}
+  }
+  val amount=java.math.BigDecimal.valueOf(r.amount).setScale(2,java.math.RoundingMode.HALF_UP)
+  check(amount.signum()>0){"قيمة المصروف يجب أن تكون أكبر من صفر."}
+  val expenseAccount=c.prepareStatement("select id::text,name_ar from accounts where code=? and account_type='EXPENSE' and is_active").use{p->
+   p.setString(1,r.expenseCode);p.executeQuery().use{q->check(q.next()){"رمز حساب المصروف غير موجود أو ليس حساب مصروف."};q.getString(1) to q.getString(2)}
+  }
+  val cashCode=when(r.paymentMethod){"cash"->"1000";"bank_transfer"->"1010";"card"->"1020";"other"->"1030";else->throw IllegalStateException("طريقة دفع المصروف غير مدعومة.")}
+  val cashAccount=c.prepareStatement("select id::text from accounts where code=? and is_active").use{p->p.setString(1,cashCode);p.executeQuery().use{q->check(q.next()){"حساب الصندوق أو البنك غير موجود."};q.getString(1)}}
+  val expenseDate=java.time.LocalDate.parse(r.expenseDate)
+  val expenseId=java.util.UUID.randomUUID().toString()
+  val expenseNumber="EXP-"+expenseDate.toString().replace("-","")+"-"+expenseId.take(8).uppercase()
+  val journalId=java.util.UUID.randomUUID().toString()
+  val journalNumber="JE-EXP-"+expenseId.take(12).uppercase()
+  c.prepareStatement("insert into expenses(id,expense_number,account_id,amount,description,expense_date,created_by,journal_entry_id) values(?::uuid,?,?::uuid,?,?,?,?::uuid,?::uuid)").use{p->
+   p.setString(1,expenseId);p.setString(2,expenseNumber);p.setString(3,expenseAccount.first);p.setBigDecimal(4,amount);p.setString(5,r.description.trim());p.setObject(6,expenseDate);p.setString(7,actor);p.setString(8,journalId);p.executeUpdate()
+  }
+  c.prepareStatement("insert into journal_entries(id,entry_number,entry_date,description,source_type,source_id,status,created_by,posted_at) values(?::uuid,?,?,?,'EXPENSE',?::uuid,'POSTED',?::uuid,now())").use{p->
+   p.setString(1,journalId);p.setString(2,journalNumber);p.setObject(3,expenseDate);p.setString(4,"مصروف "+r.description.trim());p.setString(5,expenseId);p.setString(6,actor);p.executeUpdate()
+  }
+  c.prepareStatement("insert into journal_lines(entry_id,account_id,description,debit,credit) values(?::uuid,?::uuid,?,?,0),(?::uuid,?::uuid,?,0,?)").use{p->
+   p.setString(1,journalId);p.setString(2,expenseAccount.first);p.setString(3,r.description.trim());p.setBigDecimal(4,amount)
+   p.setString(5,journalId);p.setString(6,cashAccount);p.setString(7,"سداد "+r.description.trim());p.setBigDecimal(8,amount);p.executeUpdate()
+  }
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'EXPENSE_CREATE',jsonb_build_object('expenseId',?,'expenseNumber',?,'amount',?,'journalEntryId',?))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,expenseId);p.setString(4,expenseNumber);p.setString(5,amount.toPlainString());p.setString(6,journalId);p.executeUpdate()
+  }
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EXPENSE_CREATED','expenses',?::uuid,jsonb_build_object('expenseNumber',?,'amount',?))").use{p->p.setString(1,actor);p.setString(2,expenseId);p.setString(3,expenseNumber);p.setString(4,amount.toPlainString());p.executeUpdate()}
+  ExpenseResult(expenseId,expenseNumber,amount.toPlainString(),journalId)
+ }
+ fun listExpenses():List<ExpenseDto> =read{c->c.createStatement().use{s->s.executeQuery("select e.id::text,e.expense_number,a.name_ar,e.amount::text,e.description,e.expense_date::text from expenses e join accounts a on a.id=e.account_id order by e.expense_date desc,e.created_at desc limit 300").use{q->buildList{while(q.next())add(ExpenseDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6)))}}}}
+ fun financialSummary(from:java.time.LocalDate,to:java.time.LocalDate):FinancialSummary=read{c->
+  fun sum(sql:String):java.math.BigDecimal=c.prepareStatement(sql).use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getBigDecimal(1)?:java.math.BigDecimal.ZERO}}
+  val revenue=sum("select coalesce(sum(credit-debit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='4000'")
+  val cogs=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='5000'")
+  val expenses=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='6100'")
+  val collected=sum("select coalesce(sum(amount),0) from payments where status='APPROVED' and created_at::date between ? and ?")
+  val salesCount=c.prepareStatement("select count(*) from orders where created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
+  val purchasesTotal=sum("select coalesce(sum(total_amount),0) from purchases where status='RECEIVED' and created_at::date between ? and ?")
+  val purchaseCount=c.prepareStatement("select count(*) from purchases where status='RECEIVED' and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
+  val receivables=sum("select coalesce(sum(total_amount-paid_amount),0) from orders where created_at::date between ? and ?")
+  FinancialSummary(from.toString(),to.toString(),salesCount,revenue.toPlainString(),collected.toPlainString(),receivables.toPlainString(),cogs.toPlainString(),expenses.toPlainString(),revenue.subtract(cogs).toPlainString(),revenue.subtract(cogs).subtract(expenses).toPlainString(),purchaseCount,purchasesTotal.toPlainString())
+ }
  fun listSales(): List<SaleListDto> =read{c->c.createStatement().use{s->s.executeQuery("select o.id::text,o.order_number,c.full_name,o.total_amount::text,o.paid_amount::text,o.status,o.payment_status,o.created_at::text from orders o left join customers c on c.id=o.customer_id order by o.created_at desc limit 300").use{q->buildList{while(q.next())add(SaleListDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8)))}}}}
  fun listProducts():List<ProductDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,sku,name,sale_price,cost_price,is_active from products order by name limit 500").use{r->buildList{while(r.next())add(ProductDto(r.getString(1),r.getString(2),r.getString(3),r.getBigDecimal(4).toPlainString(),r.getBigDecimal(5).toPlainString(),r.getBoolean(6)))}}}}
  fun createProduct(r:ProductRequest):ProductDto=tx{c->
