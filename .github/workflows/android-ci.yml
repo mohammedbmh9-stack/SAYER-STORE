@@ -1,57 +1,38 @@
-name: Android CI
-
+name: SAYER STORE Local Build
 on:
   push:
-    branches: [main, master]
+    branches: [main, master, local-network-rebuild]
   pull_request:
-    branches: [main, master]
+    branches: [main, master, local-network-rebuild]
   workflow_dispatch:
-
-concurrency:
-  group: android-ci-${{ github.ref }}
-  cancel-in-progress: true
-
-permissions:
-  contents: read
-
+permissions: { contents: read }
 jobs:
-  assemble-debug:
-    name: Compile Android debug APK
+  android:
+    name: Build Android APK
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: '17'
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
-
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - run: gradle --no-daemon :app:assembleDebug
+      - uses: actions/upload-artifact@v4
         with:
-          gradle-version: '8.13'
-
-      - name: Verify Android toolchain
-        run: |
-          java -version
-          sdkmanager --version
-          sdkmanager --list_installed
-          gradle --version
-
-      - name: Assemble debug APK
-        run: gradle --no-daemon :app:assembleDebug
-
-      - name: Upload debug APK
-        uses: actions/upload-artifact@v4
-        with:
-          name: sayer-store-debug-apk
+          name: sayer-store-local-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+  backend:
+    name: Build Ktor Server
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - uses: gradle/actions/setup-gradle@v4
+        with: { gradle-version: '8.13' }
+      - run: gradle --no-daemon :server:build

@@ -1,56 +1,34 @@
-# SAYER STORE
+# SAYER STORE — Local Network Edition
 
-تطبيق Android أصلي لإدارة متجر واحد باللغة العربية، يعتمد Kotlin وJetpack Compose وSupabase Cloud.
+This is a clean Android-native + local-server codebase on branch `local-network-rebuild`. The earlier cloud-connected app remains on `main`.
 
-## الوحدات الحالية
-- تسجيل دخول الموظفين بالبريد الإلكتروني وكلمة المرور، مع التحقق من حالة الملف الوظيفي والدور.
-- لوحة رئيسية عربية RTL.
-- إدارة المنتجات والعملاء والتصنيفات.
-- عرض أرصدة المخزون وتسوية الكميات عبر عملية خادمية ذرية.
-- نقطة بيع بسلة متعددة الأصناف وربط العميل عند البيع الآجل.
-- سجل المبيعات وإنشاء الفاتورة عبر Edge Function ومعاملة PostgreSQL.
-- إدارة الموردين واستلام مشتريات متعددة الأصناف وعرض سجل الشراء.
-- إدارة الموظفين والأدوار والصلاحيات للمالك والمدير.
-- تسجيل المصروفات وترحيل قيد يومية متوازن.
-- ترحيل إيرادات المبيعات وتكلفة البضاعة المباعة والمخزون والموردين إلى دفتر الأستاذ.
-- تقرير تشغيلي شهري وإعدادات المتجر للقراءة.
-- Room cache وOutbox وWorkManager كأساس للمزامنة عند توفر الشبكة.
+## Required architecture
+- Android: Kotlin + Jetpack Compose, Arabic RTL, YER.
+- Store server: Kotlin + Ktor, running on a dedicated computer inside the shop LAN.
+- Database: PostgreSQL 17. Android devices never connect directly to PostgreSQL.
+- REST API over HTTPS. WebSocket event delivery and Room-backed offline cache are subsequent implementation tasks.
+- No Firebase, no Supabase runtime, no web dashboard and no WebView.
 
-## التقنيات
-- Kotlin + Jetpack Compose + Material 3.
-- Supabase Auth + PostgreSQL + RLS + Edge Functions.
-- Room + WorkManager.
-- العربية RTL، العملة الأساسية YER.
-- minSdk 26، compileSdk 36، Java 17.
+## Implemented in this foundation
+- Native Android project and premium light/dark soft-card theme.
+- Server URL setup with HTTPS-only requirement.
+- Health-check and setup-status requests.
+- First-owner provisioning endpoint guarded by a one-time server bootstrap token.
+- Password login with BCrypt hashes and an expiring JWT.
+- Initial PostgreSQL schema for store/users/roles/catalog/warehouses/stock/transfers/stocktakes/customers/orders/payment wallets/shipping/accounting/audit/idempotency/backup records.
+- Read APIs for dashboard summary, products, categories, warehouses and customers.
+- Docker Compose PostgreSQL + Ktor server layout.
+- Backup and restore scripts with checksum verification.
+- GitHub Actions builds Android APK and Ktor backend independently.
 
-## تنزيل APK
-1. افتح تبويب Actions في هذا المستودع.
-2. افتح أحدث تشغيل باسم Android CI بعد التأكد من أن النتيجة Success.
-3. من Artifacts نزّل `sayer-store-debug-apk`.
-4. فك ضغط ZIP وثبّت `app-debug.apk` على Android.
-5. اسمح بالتثبيت من مصدر التنزيل عند طلب Android ذلك.
+## Server deployment boundary
+An Android APK alone cannot provide the shared multi-device central database. A dedicated Linux Mini PC or server is required. Install Docker Engine and Compose there, copy `.env.example` to `.env`, generate long random secrets, then run `docker compose up -d --build`. The compose file intentionally binds API port 8080 to loopback only. Add a TLS reverse proxy with a trusted private CA before enabling Android LAN connectivity. Do not expose PostgreSQL or the plain API port directly to the LAN or internet.
 
-يمكن تثبيت APK مباشرة عبر مثبت حزم Android؛ لا يحتاج فتح مشروع Gradle داخل Code on the Go.
+## Build
+```bash
+gradle --no-daemon :app:assembleDebug
+gradle --no-daemon :server:build
+```
 
-## تسجيل الدخول
-استخدم بريد الموظف وكلمة المرور الموجودين في Supabase Auth. يجب أن يكون الموظف نشطاً وله دور معتمد. لا يوجد تسجيل ذاتي مفتوح.
-
-## أمان العمليات
-- لا توجد مفاتيح service_role داخل Android.
-- عمليات البيع والشراء والمخزون والمصروفات تمر عبر Edge Function تتحقق من جلسة المستخدم ودوره.
-- RPCs تنفذ العمليات الحساسة داخل معاملات PostgreSQL، مع مفاتيح idempotency لمنع تكرار الطلب.
-- لا يستطيع authenticated تنفيذ RPCs المالية مباشرة؛ التنفيذ محصور في service_role.
-- سجل التدقيق يسجل العمليات الحساسة.
-
-## ما لا يزال غير مكتمل
-- لم تكتمل بعد تغطية Offline-first لجميع الشاشات؛ Room/Outbox/WorkManager أساس أولي، وليس وضعاً كاملاً للعمل دون اتصال.
-- لا تزال واجهات المرتجعات والشحن والتسويات المتقدمة للموردين والعملاء بحاجة إلى الإكمال.
-- بعض المخرجات المحاسبية تحتاج مراجعة واعتماداً، خصوصاً ضريبة المبيعات والمرتجعات والتقارير النظامية.
-- الضرائب غير مفعلة في واجهة البيع والشراء؛ RPCs ترفض قيمة ضريبية غير صفرية حتى إعداد حسابات الضرائب.
-- شاشة إعدادات المتجر للعرض حالياً ولا تحفظ التعديلات بعد.
-- لم يتم إجراء اختبار قبول على هاتف فعلي أو اختبار أجهزة متعددة متزامنة.
-- النسخة المنتجة من CI هي Debug APK وليست إصداراً إنتاجياً موقعاً بمفتاح نشر.
-- لا تعتبر نتيجة تجميع APK شهادة اكتمال وظيفي أو محاسبي أو قانوني.
-
-## قاعدة العمل
-لا تسجل العملية على أنها مكتملة قبل نجاح الخادم. في حالة انقطاع الاتصال، لا تعِد إرسال عملية مالية عمياء؛ تحقق من نتيجتها أولاً لتجنب التكرار.
+## Current status
+This is the initial clean foundation, not a finished commercial system. Product CRUD, sales, reservations, purchasing, adjustments/transfers/stocktake posting, payments review, delivery workflow, Excel import/export, complete double-entry accounting/reporting, customer/guest storefront, RBAC enforcement on every route, Room sync, WebSocket, file upload/storage, TLS provisioning, backup automation/restore testing and multi-device acceptance tests remain to be implemented and verified. The current dashboard explicitly avoids pretending these workflows are active.

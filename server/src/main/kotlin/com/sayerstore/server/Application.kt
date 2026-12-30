@@ -1,0 +1,65 @@
+package com.sayerstore.server
+import com.auth0.jwt.JWT
+import com.auth0.jwt.algorithms.Algorithm
+import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import io.ktor.server.application.*
+import io.ktor.server.auth.*
+import io.ktor.server.auth.jwt.*
+import io.ktor.server.engine.*
+import io.ktor.server.netty.*
+import io.ktor.server.plugins.contentnegotiation.*
+import io.ktor.server.plugins.statuspages.*
+import io.ktor.server.request.*
+import io.ktor.server.response.*
+import io.ktor.server.routing.*
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import org.mindrot.jbcrypt.BCrypt
+import java.security.MessageDigest
+import java.util.Date
+
+fun main(args:Array<String>)=EngineMain.main(args)
+fun Application.module() {
+ Database.start(System.getenv("DATABASE_URL")?:error("DATABASE_URL is required"),System.getenv("DATABASE_USER")?:error("DATABASE_USER is required"),System.getenv("DATABASE_PASSWORD")?:error("DATABASE_PASSWORD is required"))
+ install(ContentNegotiation){json(Json{ignoreUnknownKeys=true;explicitNulls=false})}
+ install(StatusPages){exception<Throwable>{call,cause->environment.log.error("Request failed",cause);call.respond(HttpStatusCode.InternalServerError,ApiMessage("حدث خطأ داخلي. راجع سجل الخادم."))}}
+ val secret=System.getenv("JWT_SECRET")?:error("JWT_SECRET is required")
+ require(secret.length>=48){"JWT_SECRET must contain at least 48 characters"}
+ val issuer=System.getenv("JWT_ISSUER")?:"sayer-store-local"
+ install(Authentication){jwt("auth-jwt"){
+  realm="SAYER STORE";verifier(JWT.require(Algorithm.HMAC256(secret)).withIssuer(issuer).build())
+  validate{c->if(!c.payload.subject.isNullOrBlank()&&!c.payload.getClaim("role").asString().isNullOrBlank())JWTPrincipal(c.payload) else null}
+ }}
+ routing {
+  get("/api/v1/health"){call.respond(mapOf("status" to "ok","service" to "sayer-store-local"))}
+  get("/api/v1/setup/status"){call.respond(mapOf("setupRequired" to !Database.isProvisioned()))}
+  post("/api/v1/setup/owner"){
+   val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
+   if(bootstrap.length<24||!MessageDigest.isEqual(bootstrap.toByteArray(),req.bootstrapToken.toByteArray())){call.respond(HttpStatusCode.Forbidden,ApiMessage("رمز التأسيس غير صحيح."));return@post}
+   if(Database.isProvisioned()){call.respond(HttpStatusCode.Conflict,ApiMessage("تم تأسيس المالك مسبقاً."));return@post}
+   if(req.fullName.isBlank()||req.email.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل الاسم والبريد وكلمة مرور لا تقل عن 12 حرفاً."));return@post}
+   val user=Database.createOwner(req.fullName.trim(),req.email.trim().lowercase(),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
+   call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,secret,issuer)))
+  }
+  post("/api/v1/auth/login"){
+   val req=call.receive<LoginRequest>();val user=Database.findUser(req.email.trim().lowercase())
+   if(user==null||!user.active||!BCrypt.checkpw(req.password,user.passwordHash)){call.respond(HttpStatusCode.Unauthorized,ApiMessage("بيانات الدخول غير صحيحة أو الحساب موقوف."));return@post}
+   call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,secret,issuer)))
+  }
+  authenticate("auth-jwt"){
+   get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
+   get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
+   get("/api/v1/products"){call.respond(Database.listProducts())}
+   get("/api/v1/categories"){call.respond(Database.listCategories())}
+   get("/api/v1/warehouses"){call.respond(Database.listWarehouses())}
+   get("/api/v1/customers"){call.respond(Database.listCustomers())}
+  }
+ }
+}
+private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create().withIssuer(issuer).withSubject(id).withClaim("role",role).withIssuedAt(Date()).withExpiresAt(Date(System.currentTimeMillis()+8*60*60*1000)).sign(Algorithm.HMAC256(secret))
+@Serializable data class ApiMessage(val message:String)
+@Serializable data class SetupOwnerRequest(val fullName:String,val email:String,val password:String,val bootstrapToken:String)
+@Serializable data class LoginRequest(val email:String,val password:String)
+@Serializable data class OwnerResponse(val id:String,val fullName:String,val role:String,val token:String)
+@Serializable data class LoginResponse(val id:String,val fullName:String,val role:String,val token:String)

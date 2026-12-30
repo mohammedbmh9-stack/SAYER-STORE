@@ -1,0 +1,32 @@
+services:
+  database:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: sayer_store
+      POSTGRES_USER: sayer_app
+      POSTGRES_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      TZ: Asia/Aden
+    volumes: [sayer_pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL","pg_isready -U sayer_app -d sayer_store"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    networks: [store_private]
+  api:
+    build: { context: ., dockerfile: server/Dockerfile }
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: jdbc:postgresql://database:5432/sayer_store
+      DATABASE_USER: sayer_app
+      DATABASE_PASSWORD: ${DATABASE_PASSWORD:?Set DATABASE_PASSWORD}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      JWT_ISSUER: sayer-store-local
+      BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:?Set BOOTSTRAP_TOKEN}
+    depends_on:
+      database: { condition: service_healthy }
+    ports: ["127.0.0.1:8080:8080"]
+    networks: [store_private]
+volumes: { sayer_pgdata: {} }
+networks: { store_private: { driver: bridge } }

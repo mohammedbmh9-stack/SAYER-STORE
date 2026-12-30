@@ -1,0 +1,162 @@
+package com.sayerstore.local.ui
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.sayerstore.local.data.LocalApi
+import com.sayerstore.local.data.ServerSettings
+import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+private enum class Stage { CONNECT, SETUP, LOGIN, HOME }
+private enum class Section(val title:String) {
+ HOME("الرئيسية"), PRODUCTS("المنتجات"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
+ CUSTOMERS("العملاء"), ORDERS("الطلبات"), PAYMENTS("المدفوعات"), ACCOUNTING("المحاسبة"),
+ REPORTS("التقارير"), STAFF("الموظفون"), SETTINGS("إعدادات المتجر")
+}
+@Composable fun SayerApp() {
+ val context=LocalContext.current
+ val settings=remember{ServerSettings(context)}
+ val api=remember{LocalApi(settings)}
+ val scope= rememberCoroutineScope()
+ var stage by remember{mutableStateOf(Stage.CONNECT)}
+ var section by remember{mutableStateOf(Section.HOME)}
+ var serverUrl by remember{mutableStateOf("")}
+ var fullName by remember{mutableStateOf("")}
+ var email by remember{mutableStateOf("")}
+ var password by remember{mutableStateOf("")}
+ var bootstrap by remember{mutableStateOf("")}
+ var displayName by remember{mutableStateOf("مالك المتجر")}
+ var busy by remember{mutableStateOf(false)}
+ var message by remember{mutableStateOf("")}
+ var summary by remember{mutableStateOf(JSONObject())}
+ LaunchedEffect(Unit){serverUrl=settings.getServerUrl()}
+ fun launchRequest(action:suspend()->Unit){scope.launch{busy=true;message="";try{action()}catch(e:Exception){message=e.message?:"تعذر إكمال العملية."}finally{busy=false}}}
+ Surface(Modifier.fillMaxSize(),color=MaterialTheme.colorScheme.background){
+  AnimatedContent(stage,transitionSpec={fadeIn() togetherWith fadeOut()},label="onboarding"){
+   when(it){
+    Stage.CONNECT->ConnectScreen(serverUrl,{serverUrl=it},busy,message){
+     launchRequest{
+      val address=serverUrl.trim().trimEnd('/')
+      require(address.startsWith("https://")){"أدخل عنوان HTTPS للخادم المحلي."}
+      settings.saveServerUrl(address)
+      val health=api.request("GET","/api/v1/health")
+      require(health.ok){"الخادم غير متاح أو عنوانه غير صحيح."}
+      val setup=api.request("GET","/api/v1/setup/status")
+      stage=if(setup.body.optBoolean("setupRequired",true))Stage.SETUP else Stage.LOGIN
+     }
+    }
+    Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
+     launchRequest{
+      val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("email",email).put("password",password).put("bootstrapToken",bootstrap))
+      require(response.ok){response.body.optString("message","فشل تأسيس الحساب الأول.")}
+      settings.saveToken(response.body.getString("token"));displayName=fullName;stage=Stage.HOME
+     }
+    }
+    Stage.LOGIN->LoginScreen(email,{email=it},password,{password=it},busy,message){
+     launchRequest{
+      val response=api.request("POST","/api/v1/auth/login",JSONObject().put("email",email).put("password",password))
+      require(response.ok){response.body.optString("message","بيانات الدخول غير صحيحة.")}
+      settings.saveToken(response.body.getString("token"));displayName=response.body.optString("fullName",email);stage=Stage.HOME
+     }
+    }
+    Stage.HOME->StoreHome(displayName,section,{section=it},summary,{summary=it},busy,message,api){
+     launchRequest{settings.clearToken();stage=Stage.LOGIN}
+    }
+   }
+  }
+ }
+}
+@Composable private fun BrandHeader(subtitle:String){
+ Column(horizontalAlignment=Alignment.CenterHorizontally,modifier=Modifier.fillMaxWidth()){
+  Box(Modifier.size(68.dp).shadow(16.dp,RoundedCornerShape(23.dp)).background(Brush.linearGradient(listOf(MaterialTheme.colorScheme.primary,MaterialTheme.colorScheme.secondary)),RoundedCornerShape(23.dp)),contentAlignment=Alignment.Center){Text("S",color=Color.White,fontSize=36.sp,fontWeight=FontWeight.Black)}
+  Spacer(Modifier.height(13.dp));Text("SAYER STORE",fontSize=28.sp,fontWeight=FontWeight.ExtraBold)
+  Text(subtitle,color=MaterialTheme.colorScheme.onSurfaceVariant)
+ }
+}
+@Composable private fun PremiumCard(content:@Composable ColumnScope.()->Unit){
+ Card(Modifier.fillMaxWidth().shadow(12.dp,RoundedCornerShape(27.dp)),shape=RoundedCornerShape(27.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.surface),elevation=CardDefaults.cardElevation(4.dp)){Column(Modifier.padding(20.dp),verticalArrangement=Arrangement.spacedBy(12.dp),content=content)}
+}
+@Composable private fun ConnectScreen(value:String,onValue:(String)->Unit,busy:Boolean,message:String,onConnect:()->Unit){
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+  BrandHeader("اتصال شبكة المتجر");Spacer(Modifier.height(28.dp))
+  PremiumCard{
+   Text("ربط الجهاز بالخادم المركزي",fontWeight=FontWeight.Bold,fontSize=19.sp)
+   Text("أدخل عنوان HTTPS للخادم الموجود داخل شبكة المتجر. لا يستخدم هذا التطبيق خدمة سحابية.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   OutlinedTextField(value,onValue,label={Text("عنوان الخادم")},placeholder={Text("https://store.local:8443")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   ErrorText(message)
+   Button(onClick=onConnect,enabled=!busy&&value.isNotBlank(),modifier=Modifier.fillMaxWidth().height(53.dp),shape=RoundedCornerShape(17.dp)){if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text("فحص الاتصال والمتابعة")}
+  }
+ }
+}
+@Composable private fun SetupScreen(name:String,onName:(String)->Unit,email:String,onEmail:(String)->Unit,password:String,onPassword:(String)->Unit,bootstrap:String,onBootstrap:(String)->Unit,busy:Boolean,message:String,onSetup:()->Unit){
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+  BrandHeader("إعداد المتجر لأول مرة");Spacer(Modifier.height(22.dp))
+  PremiumCard{
+   Text("إنشاء حساب المالك الرئيسي",fontWeight=FontWeight.Bold,fontSize=20.sp)
+   Text("رمز التأسيس يأتي من إعداد الخادم ويعمل فقط قبل إنشاء أول مالك.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   OutlinedTextField(name,onName,label={Text("اسم المالك")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(email,onEmail,label={Text("البريد أو اسم المستخدم")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(password,onPassword,label={Text("كلمة المرور (12 حرفاً على الأقل)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(bootstrap,onBootstrap,label={Text("رمز التأسيس")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
+   ErrorText(message)
+   Button(onClick=onSetup,enabled=!busy&&name.isNotBlank()&&email.isNotBlank()&&password.length>=12&&bootstrap.isNotBlank(),modifier=Modifier.fillMaxWidth().height(53.dp),shape=RoundedCornerShape(17.dp)){if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text("إنشاء حساب المالك")}
+  }
+ }
+}
+@Composable private fun LoginScreen(email:String,onEmail:(String)->Unit,password:String,onPassword:(String)->Unit,busy:Boolean,message:String,onLogin:()->Unit){
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+  BrandHeader("دخول الموظفين");Spacer(Modifier.height(25.dp))
+  PremiumCard{
+   Text("مرحباً بعودتك",fontWeight=FontWeight.Bold,fontSize=21.sp)
+   OutlinedTextField(email,onEmail,label={Text("البريد أو اسم المستخدم")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(password,onPassword,label={Text("كلمة المرور")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth(),singleLine=true)
+   ErrorText(message)
+   Button(onClick=onLogin,enabled=!busy&&email.isNotBlank()&&password.isNotBlank(),modifier=Modifier.fillMaxWidth().height(53.dp),shape=RoundedCornerShape(17.dp)){if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text("تسجيل الدخول")}
+  }
+ }
+}
+@Composable private fun ErrorText(message:String){if(message.isNotBlank())Text(message,color=MaterialTheme.colorScheme.error,fontSize=13.sp)}
+@Composable private fun StoreHome(name:String,section:Section,onSection:(Section)->Unit,summary:JSONObject,onSummary:(JSONObject)->Unit,busy:Boolean,message:String,api:LocalApi,onLogout:()->Unit){
+ var error by remember{mutableStateOf("")}
+ LaunchedEffect(Unit){try{val r=api.request("GET","/api/v1/dashboard/summary",authenticated=true);if(r.ok)onSummary(r.body)else error=r.body.optString("message","تعذر جلب البيانات.")}catch(e:Exception){error=e.message?:"تعذر الاتصال."}}
+ Scaffold(
+  topBar={Surface(shadowElevation=4.dp,color=MaterialTheme.colorScheme.surface){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("SAYER STORE",fontWeight=FontWeight.ExtraBold,fontSize=19.sp);Text(name,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}Text("شبكة المتجر",color=MaterialTheme.colorScheme.secondary);TextButton(onClick=onLogout){Text("خروج")}}}},
+  bottomBar={NavigationBar{listOf(Section.HOME,Section.PRODUCTS,Section.ORDERS,Section.INVENTORY,Section.SETTINGS).forEach{item->NavigationBarItem(selected=section==item,onClick={onSection(item)},icon={Text(when(item){Section.HOME->"⌂";Section.PRODUCTS->"▦";Section.ORDERS->"▤";Section.INVENTORY->"◫";else->"⚙"})},label={Text(item.title,maxLines=1)})}}}
+ ){padding->
+  Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
+   when(section){
+    Section.HOME->{
+     Text("لوحة المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold)
+     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){MetricCard("المنتجات",summary.optString("products","—"),Modifier.weight(1f));MetricCard("الطلبات",summary.optString("orders","—"),Modifier.weight(1f))}
+     Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){MetricCard("العملاء",summary.optString("customers","—"),Modifier.weight(1f));MetricCard("المخازن",summary.optString("warehouses","—"),Modifier.weight(1f))}
+     Text("أقسام النظام",fontSize=18.sp,fontWeight=FontWeight.Bold)
+     Section.entries.filter{it!=Section.HOME&&it!=Section.SETTINGS}.forEach{item->ElevatedCard(onClick={onSection(item)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)){Row(Modifier.padding(17.dp),verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("فتح",color=MaterialTheme.colorScheme.primary)}}}
+    }
+    Section.SETTINGS->{Text("إعدادات المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("إعدادات الخادم والهوية البصرية وملف المتجر ستظهر بعد اكتمال واجهات إعداد المتجر.")}
+    else->{Text(section.title,fontSize=24.sp,fontWeight=FontWeight.Bold);Text("سيتم ربط أدوات هذا القسم بخدمات الخادم قبل تفعيل العمليات التجارية. لا يتم اعتماد أي بيع أو حركة مخزون من هذه الواجهة حالياً.");if(error.isNotBlank())ErrorText(error);Button(onClick={onSection(Section.HOME)}){Text("العودة للرئيسية")}}
+   }
+   if(error.isNotBlank()&&section==Section.HOME)ErrorText(error)
+  }
+ }
+}
+@Composable private fun MetricCard(title:String,value:String,modifier:Modifier=Modifier){
+ ElevatedCard(modifier,shape=RoundedCornerShape(22.dp),colors=CardDefaults.elevatedCardColors(containerColor=MaterialTheme.colorScheme.surface)){Column(Modifier.padding(17.dp),verticalArrangement=Arrangement.spacedBy(8.dp)){Text(title,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,fontSize=25.sp,fontWeight=FontWeight.ExtraBold,color=MaterialTheme.colorScheme.primary)}}
+}

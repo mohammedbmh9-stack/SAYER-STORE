@@ -1,6 +1,12 @@
-# Local Android and machine-specific configuration
-/local.properties
-/.idea/
 .gradle/
+.idea/
+local.properties
+.env
+build/
 **/build/
 *.iml
+*.log
+backups/
+*.dump
+*.sha256
+.DS_Store
