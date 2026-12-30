@@ -91,12 +91,19 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
     var permissionRole by remember { mutableStateOf("salesperson") }
     var busy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
+    var adminAccess by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         loading = true
         try {
             val profiles = SupabaseProvider.client.from("profiles").select().decodeList<StaffProfile>()
+            adminAccess = profiles.any { it.role_code == "owner" || it.role_code == "manager" }
+            if (!adminAccess) {
+                staff.clear()
+                rolePermissions.clear()
+                return
+            }
             val employees = SupabaseProvider.client.from("employees").select().decodeList<StaffEmployee>()
             val employeeByProfile = employees.mapNotNull { row -> row.profile_id?.let { it to row } }.toMap()
             staff.clear()
@@ -121,6 +128,20 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { reload() }
+
+    if (loading && !adminAccess) {
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.Center) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+    if (!adminAccess) {
+        Column(modifier = Modifier.fillMaxSize().padding(24.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("لا تملك صلاحية إدارة الموظفين.")
+            OutlinedButton(onClick = onLogout) { Text("تسجيل الخروج") }
+        }
+        return
+    }
 
     Column(modifier = Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
