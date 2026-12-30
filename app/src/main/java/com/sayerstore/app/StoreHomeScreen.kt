@@ -885,17 +885,33 @@ private data class HomeStoreSettings(
 @Composable
 private fun StoreSettingsScreen() {
     var settings by remember { mutableStateOf<HomeStoreSettings?>(null) }
+    var storeName by remember { mutableStateOf("") }
+    var timezone by remember { mutableStateOf("Asia/Aden") }
+    var locale by remember { mutableStateOf("ar") }
     var loading by remember { mutableStateOf(true) }
+    var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    var savedMessage by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    suspend fun reload() {
+        val row = SupabaseProvider.client.from("store_settings")
+            .select().decodeList<HomeStoreSettings>().firstOrNull()
+            ?: throw IllegalStateException("لم يتم العثور على إعدادات المتجر.")
+        settings = row
+        storeName = row.store_name
+        timezone = row.timezone
+        locale = row.locale
+    }
 
     LaunchedEffect(Unit) {
         try {
-            settings = SupabaseProvider.client.from("store_settings")
-                .select().decodeList<HomeStoreSettings>().firstOrNull()
-            if (settings == null) error = "لم يتم إعداد سجل المتجر بعد."
+            reload()
         } catch (e: Exception) {
             error = e.message ?: "تعذر تحميل إعدادات المتجر."
-        } finally { loading = false }
+        } finally {
+            loading = false
+        }
     }
 
     if (loading) {
@@ -904,24 +920,129 @@ private fun StoreSettingsScreen() {
         return
     }
 
-    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
         Text("إعدادات المتجر", style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold)
-        settings?.let { config ->
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("اسم المتجر", style = MaterialTheme.typography.labelMedium)
-                    Text(config.store_name, style = MaterialTheme.typography.titleLarge)
-                    Text("العملة الأساسية: " + config.base_currency)
-                    Text("المنطقة الزمنية: " + config.timezone)
-                    Text("لغة النظام: " + config.locale)
+        Text("تُحفظ التعديلات على قاعدة البيانات السحابية وتظهر على الأجهزة المتصلة.",
+            style = MaterialTheme.typography.bodyMedium)
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("البيانات الأساسية", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold)
+                OutlinedTextField(
+                    value = storeName,
+                    onValueChange = { storeName = it; error = null; savedMessage = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("اسم المتجر") },
+                    singleLine = true,
+                    enabled = !saving
+                )
+                OutlinedTextField(
+                    value = timezone,
+                    onValueChange = { timezone = it; error = null; savedMessage = null },
+                    modifier = Modifier.fillMaxWidth(),
+                    label = { Text("المنطقة الزمنية") },
+                    supportingText = { Text("مثال: Asia/Aden") },
+                    singleLine = true,
+                    enabled = !saving
+                )
+                Text("لغة المتجر", style = MaterialTheme.typography.labelLarge)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (locale == "ar") {
+                        Button(onClick = { }, enabled = false) { Text("العربية") }
+                        OutlinedButton(onClick = { locale = "en"; savedMessage = null }, enabled = !saving) {
+                            Text("English")
+                        }
+                    } else {
+                        OutlinedButton(onClick = { locale = "ar"; savedMessage = null }, enabled = !saving) {
+                            Text("العربية")
+                        }
+                        Button(onClick = { }, enabled = false) { Text("English") }
+                    }
                 }
             }
-            Text(
-                "تُقرأ هذه الإعدادات من قاعدة المتجر السحابية. تعديل الإعدادات سيُضاف ضمن صلاحيات الإدارة في المرحلة التالية.",
-                style = MaterialTheme.typography.bodySmall
-            )
         }
-        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("إعدادات مالية ثابتة", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold)
+                Text("العملة الأساسية: YER — الريال اليمني")
+                Text("العملة مقيدة في قاعدة البيانات ولا يمكن تغييرها من هذه الشاشة.")
+                Text("المعرّف: ${settings?.id ?: 1}")
+            }
+        }
+
+        Button(
+            onClick = {
+                val normalizedName = storeName.trim()
+                val normalizedTimezone = timezone.trim()
+                val normalizedLocale = locale.trim()
+                if (normalizedName.length !in 2..120) {
+                    error = "اسم المتجر يجب أن يكون بين حرفين و120 حرفاً."
+                    return@Button
+                }
+                if (normalizedTimezone.length !in 3..64 || normalizedTimezone.any { it.isWhitespace() }) {
+                    error = "أدخل منطقة زمنية صحيحة مثل Asia/Aden."
+                    return@Button
+                }
+                if (normalizedLocale !in setOf("ar", "en")) {
+                    error = "اللغة المحددة غير مدعومة."
+                    return@Button
+                }
+                scope.launch {
+                    saving = true
+                    error = null
+                    savedMessage = null
+                    try {
+                        SupabaseProvider.client.from("store_settings").update({
+                            set("store_name", normalizedName)
+                            set("timezone", normalizedTimezone)
+                            set("locale", normalizedLocale)
+                        }) {
+                            eq("id", 1)
+                        }
+                        // Re-read through the signed-in user's session. Never show success
+                        // until the persisted values match the submitted values.
+                        val persisted = SupabaseProvider.client.from("store_settings")
+                            .select().decodeList<HomeStoreSettings>().firstOrNull()
+                            ?: throw IllegalStateException("تعذر التحقق من حفظ الإعدادات.")
+                        if (persisted.store_name != normalizedName ||
+                            persisted.timezone != normalizedTimezone ||
+                            persisted.locale != normalizedLocale) {
+                            throw IllegalStateException("لم تتطابق الإعدادات المحفوظة مع القيم المطلوبة.")
+                        }
+                        settings = persisted
+                        storeName = persisted.store_name
+                        timezone = persisted.timezone
+                        locale = persisted.locale
+                        savedMessage = "تم حفظ إعدادات المتجر والتحقق منها بنجاح."
+                    } catch (e: Exception) {
+                        error = e.message ?: "تعذر حفظ الإعدادات. تحقق من صلاحيات الحساب والاتصال."
+                    } finally {
+                        saving = false
+                    }
+                }
+            },
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !saving
+        ) {
+            if (saving) CircularProgressIndicator()
+            else Text("حفظ إعدادات المتجر")
+        }
+        savedMessage?.let {
+            Text(it, color = MaterialTheme.colorScheme.primary,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        error?.let {
+            Text(it, color = MaterialTheme.colorScheme.error,
+                style = MaterialTheme.typography.bodyMedium)
+        }
+        Text("هذه الشاشة متاحة للمالك والمدير فقط. وتظل صلاحيات قاعدة البيانات هي الحاجز الأمني النهائي.",
+            style = MaterialTheme.typography.bodySmall)
     }
 }
