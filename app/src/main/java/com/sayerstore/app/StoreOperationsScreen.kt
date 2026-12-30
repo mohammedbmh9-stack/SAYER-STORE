@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -466,8 +467,8 @@ fun PurchaseManagementScreen() {
                             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                 Text(purchase.purchase_number ?: purchase.id.take(8),
                                     style = MaterialTheme.typography.titleMedium)
-                                Text("الإجمالي: " + money(purchase.total_amount))
-                                Text("المدفوع: " + money(purchase.paid_amount))
+                                Text("الإجمالي: " + formatOperationMoney(purchase.total_amount))
+                                Text("المدفوع: " + formatOperationMoney(purchase.paid_amount))
                                 Text("الحالة: " + purchase.status + " · " + purchase.created_at.take(10))
                             }
                         }
@@ -649,7 +650,7 @@ fun ExpensesScreen() {
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                     Text(expense.description, style = MaterialTheme.typography.titleMedium)
                     Text(expense.expense_number ?: expense.id.take(8))
-                    Text(money(expense.amount) + " · " + expense.expense_date)
+                    Text(formatOperationMoney(expense.amount) + " · " + expense.expense_date)
                     Text(if (expense.payment_method == "cash") "نقداً" else "تحويل بنكي")
                 }
             }
@@ -660,3 +661,7 @@ fun ExpensesScreen() {
 
 private fun Double?.isNullOrNaNOrNonPositive(): Boolean =
     this == null || this.isNaN() || this <= 0.0
+
+
+private fun formatOperationMoney(value: Double): String =
+    String.format(java.util.Locale.US, "%,.0f ر.ي", value)
