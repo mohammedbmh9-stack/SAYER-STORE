@@ -126,15 +126,24 @@ class OfflineStoreRepository(private val database: StoreDatabase) {
     }
 
     suspend fun enqueue(resource: String, action: String, payloadJson: String, idempotencyKey: String = UUID.randomUUID().toString()) {
-        require(resource in setOf("products", "customers", "store-operations")) {
-            "Unsupported offline resource."
+        require(resource == "store-operations" && action == "store-operations") {
+            "Only idempotent store-operations requests can be queued."
         }
         require(payloadJson.isNotBlank()) { "A JSON payload is required." }
+        val body = Json.parseToJsonElement(payloadJson).jsonObject
+        val operation = body["action"]?.jsonPrimitive?.contentOrNull
+        require(operation in setOf("create_sale", "adjust_inventory", "receive_purchase", "create_expense")) {
+            "Unsupported offline business operation."
+        }
+        val safePayload = buildJsonObject {
+            body.forEach { (key, value) -> put(key, value) }
+            put("idempotency_key", idempotencyKey)
+        }
         database.pendingOperations().enqueue(
             PendingOperationEntity(
                 resource = resource,
                 action = action,
-                payloadJson = payloadJson,
+                payloadJson = safePayload.toString(),
                 idempotencyKey = idempotencyKey
             )
         )
