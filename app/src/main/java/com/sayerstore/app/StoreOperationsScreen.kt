@@ -278,11 +278,24 @@ fun InventoryAdjustmentForm() {
     }
 }
 
+@Serializable
+private data class PurchaseRecord(
+    val id: String,
+    val purchase_number: String? = null,
+    val supplier_id: String,
+    val status: String,
+    val total_amount: Double,
+    val paid_amount: Double,
+    val currency: String = "YER",
+    val created_at: String
+)
+
 @Composable
 fun PurchaseManagementScreen() {
     val products = remember { mutableListOf<OpProduct>() }
     val warehouses = remember { mutableListOf<OpWarehouse>() }
     val suppliers = remember { mutableListOf<OpSupplier>() }
+    var purchaseHistory by remember { mutableStateOf<List<PurchaseRecord>>(emptyList()) }
     val scope = rememberCoroutineScope()
     var product by remember { mutableStateOf<OpProduct?>(null) }
     var warehouse by remember { mutableStateOf<OpWarehouse?>(null) }
@@ -307,6 +320,8 @@ fun PurchaseManagementScreen() {
             .decodeList<OpWarehouse>().filter { it.is_active })
         suppliers.addAll(SupabaseProvider.client.from("suppliers").select()
             .decodeList<OpSupplier>().filter { it.is_active })
+        purchaseHistory = SupabaseProvider.client.from("purchases").select()
+            .decodeList<PurchaseRecord>().sortedByDescending { it.created_at }
         if (product == null) product = products.firstOrNull()
         if (warehouse == null) warehouse = warehouses.firstOrNull { it.is_default } ?: warehouses.firstOrNull()
         if (supplier == null) supplier = suppliers.firstOrNull()
@@ -427,6 +442,7 @@ fun PurchaseManagementScreen() {
                                     message = "تم استلام المشتريات وزيادة رصيد المخزون."
                                     quantity = "1"
                                     paid = "0"
+                                    reload()
                                 } catch (e: Exception) {
                                     message = e.message ?: "تعذر تسجيل المشتريات."
                                 } finally { busy = false }
@@ -437,6 +453,28 @@ fun PurchaseManagementScreen() {
             }
         }
         item { message?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
+        item {
+            Text("سجل المشتريات", style = MaterialTheme.typography.titleLarge)
+        }
+        item {
+            if (purchaseHistory.isEmpty()) {
+                Text("لا توجد مشتريات مسجلة.")
+            } else {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    purchaseHistory.take(30).forEach { purchase ->
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(purchase.purchase_number ?: purchase.id.take(8),
+                                    style = MaterialTheme.typography.titleMedium)
+                                Text("الإجمالي: " + money(purchase.total_amount))
+                                Text("المدفوع: " + money(purchase.paid_amount))
+                                Text("الحالة: " + purchase.status + " · " + purchase.created_at.take(10))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
