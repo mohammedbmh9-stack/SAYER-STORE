@@ -4,7 +4,9 @@ import com.zaxxer.hikari.HikariDataSource
 import java.sql.Connection
 
 data class ProductSaleData(val id:String,val sku:String,val name:String,val salePrice:java.math.BigDecimal,val costPrice:java.math.BigDecimal,val trackStock:Boolean)
-@kotlinx.serialization.Serializable data class EmployeeDto(val userId:String,val fullName:String,val email:String,val username:String?,val phone:String?,val role:String,val employeeCode:String,val jobTitle:String?,val active:Boolean)\ndata class EmployeeRequest(val fullName:String,val email:String,val username:String?,val phone:String?,val password:String,val role:String,val employeeCode:String,val jobTitle:String?)\ndata class LocalUser(val id:String,val fullName:String,val role:String,val passwordHash:String,val active:Boolean)
+@kotlinx.serialization.Serializable data class EmployeeDto(val userId:String,val fullName:String,val email:String,val username:String?,val phone:String?,val role:String,val employeeCode:String,val jobTitle:String?,val active:Boolean)
+@kotlinx.serialization.Serializable data class EmployeeRequest(val fullName:String,val email:String,val username:String?,val phone:String?,val password:String,val role:String,val employeeCode:String,val jobTitle:String?)
+data class LocalUser(val id:String,val fullName:String,val role:String,val passwordHash:String,val active:Boolean)
 @kotlinx.serialization.Serializable data class DashboardSummary(val products:Long,val orders:Long,val customers:Long,val warehouses:Long)
 @kotlinx.serialization.Serializable data class ProductDto(val id:String,val sku:String,val name:String,val salePrice:String,val costPrice:String,val active:Boolean)
 @kotlinx.serialization.Serializable data class CategoryDto(val id:String,val code:String,val name:String,val parentId:String?,val active:Boolean)
@@ -73,7 +75,7 @@ object Database {
  locked_until=case when auth_login_attempts.window_started_at < now()-interval '15 minutes' then null when auth_login_attempts.failed_attempts+1>=5 then now()+interval '15 minutes' else auth_login_attempts.locked_until end,
  updated_at=now()""").use{p->p.setString(1,identifierHash);p.executeUpdate()}}}
  fun clearLoginFailures(identifierHash:String){read{c->c.prepareStatement("delete from auth_login_attempts where identifier_hash=?").use{p->p.setString(1,identifierHash);p.executeUpdate()}}}
- fun listEmployees():List<EmployeeDto>=read{c->c.createStatement().use{s->s.executeQuery("select u.id::text,u.full_name,u.email,u.username,u.phone,u.role_code,e.employee_code,e.job_title,u.is_active from app_users u join employees e on e.user_id=u.id order by u.full_name").use{q->buildList{while(q.next())add(EmployeeDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8),q.getBoolean(9)))}}}}
+ fun listEmployees():List<EmployeeDto> =read{c->c.createStatement().use{s->s.executeQuery("select u.id::text,u.full_name,u.email,u.username,u.phone,u.role_code,e.employee_code,e.job_title,u.is_active from app_users u join employees e on e.user_id=u.id order by u.full_name").use{q->buildList{while(q.next())add(EmployeeDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8),q.getBoolean(9)))}}}}
  fun createEmployee(actor:String,r:EmployeeRequest,passwordHash:String):EmployeeDto=tx{c->
   check(r.role in setOf("ADMIN","SALES","WAREHOUSE","ACCOUNTANT","CUSTOMER")){"الدور المطلوب غير مسموح."}
   val actorRole=c.prepareStatement("select role_code from app_users where id=?::uuid and is_active").use{p->p.setString(1,actor);p.executeQuery().use{q->check(q.next()){"الحساب الإداري غير نشط."};q.getString(1)}}
