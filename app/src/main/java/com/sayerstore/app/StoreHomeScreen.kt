@@ -1,0 +1,553 @@
+package com.sayerstore.app
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.result.decodeList
+import kotlinx.coroutines.launch
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
+
+@Serializable
+private data class HomeProfile(
+    val id: String,
+    val full_name: String? = null,
+    val role_code: String,
+    val is_active: Boolean
+)
+
+@Serializable
+private data class HomeProduct(
+    val id: String,
+    val sku: String? = null,
+    val barcode: String? = null,
+    val name: String,
+    val unit_name: String = "قطعة",
+    val sale_price: Double = 0.0,
+    val cost_price: Double = 0.0,
+    val min_stock: Double = 0.0,
+    val track_stock: Boolean = true,
+    val is_active: Boolean = true
+)
+
+@Serializable
+private data class HomeCustomer(
+    val id: String,
+    val customer_number: String? = null,
+    val full_name: String,
+    val phone: String? = null,
+    val opening_balance: Double = 0.0,
+    val is_active: Boolean = true
+)
+
+@Serializable
+private data class HomeStock(
+    val warehouse_id: String,
+    val product_id: String,
+    val quantity: Double,
+    val reserved_quantity: Double = 0.0
+)
+
+@Serializable
+private data class HomeSale(
+    val id: String,
+    val invoice_number: String? = null,
+    val status: String,
+    val total_amount: Double,
+    val paid_amount: Double,
+    val currency: String = "YER",
+    val created_at: String
+)
+
+private enum class HomeTab(val title: String, val icon: String) {
+    DASHBOARD("الرئيسية", "⌂"),
+    PRODUCTS("المنتجات", "▦"),
+    STOCK("المخزون", "▤"),
+    SALES("المبيعات", "د."),
+    CUSTOMERS("العملاء", "♙")
+}
+
+@Composable
+fun StoreApplication(onLogout: () -> Unit) {
+    var profile by remember { mutableStateOf<HomeProfile?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var errorMessage by remember { mutableStateOf<String?>(null) }
+    var selectedTab by remember { mutableStateOf(HomeTab.DASHBOARD) }
+    var showEmployees by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        try {
+            val userId = SupabaseProvider.client.auth.currentUserOrNull()?.id
+                ?: throw IllegalStateException("انتهت جلسة الدخول. سجّل الدخول مجدداً.")
+            profile = SupabaseProvider.client.from("profiles")
+                .select().decodeList<HomeProfile>().firstOrNull { it.id == userId }
+            if (profile == null || profile?.is_active != true) {
+                errorMessage = "الحساب غير مفعّل. تواصل مع مالك المتجر."
+            }
+        } catch (e: Exception) {
+            errorMessage = e.message ?: "تعذر التحقق من صلاحيات الحساب."
+        } finally {
+            loading = false
+        }
+    }
+
+    if (loading) {
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            CircularProgressIndicator()
+        }
+        return
+    }
+
+    val current = profile
+    if (current == null || !current.is_active) {
+        Column(Modifier.fillMaxSize().padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(errorMessage ?: "الحساب غير مفعّل", color = MaterialTheme.colorScheme.error)
+            Spacer(Modifier.height(12.dp))
+            OutlinedButton(onClick = onLogout) { Text("العودة إلى تسجيل الدخول") }
+        }
+        return
+    }
+
+    if (showEmployees) {
+        Column(Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showEmployees = false },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("العودة إلى لوحة المتجر") }
+            EmployeeManagementScreen(onLogout = onLogout)
+        }
+        return
+    }
+
+    val isAdmin = current.role_code == "owner" || current.role_code == "manager"
+    Scaffold(
+        bottomBar = {
+            NavigationBar {
+                HomeTab.values().forEach { tab ->
+                    NavigationBarItem(
+                        selected = selectedTab == tab,
+                        onClick = { selectedTab = tab },
+                        icon = { Text(tab.icon, style = MaterialTheme.typography.titleMedium) },
+                        label = { Text(tab.title, maxLines = 1) }
+                    )
+                }
+            }
+        }
+    ) { insets ->
+        Column(Modifier.fillMaxSize().padding(insets)) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically) {
+                Column {
+                    Text("SAYER STORE", style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.Bold)
+                    Text(current.full_name?.takeIf { it.isNotBlank() } ?: current.role_code,
+                        style = MaterialTheme.typography.bodySmall)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (isAdmin) {
+                        OutlinedButton(onClick = { showEmployees = true }) { Text("الموظفون") }
+                    }
+                    OutlinedButton(onClick = onLogout) { Text("خروج") }
+                }
+            }
+            when (selectedTab) {
+                HomeTab.DASHBOARD -> DashboardScreen(
+                    profile = current,
+                    onProducts = { selectedTab = HomeTab.PRODUCTS },
+                    onStock = { selectedTab = HomeTab.STOCK },
+                    onSales = { selectedTab = HomeTab.SALES },
+                    onCustomers = { selectedTab = HomeTab.CUSTOMERS },
+                    onEmployees = { showEmployees = true },
+                    canManageEmployees = isAdmin
+                )
+                HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
+                HomeTab.STOCK -> StockScreen()
+                HomeTab.SALES -> SalesScreen()
+                HomeTab.CUSTOMERS -> CustomersScreen()
+            }
+        }
+    }
+}
+
+@Composable
+private fun DashboardScreen(
+    profile: HomeProfile,
+    onProducts: () -> Unit,
+    onStock: () -> Unit,
+    onSales: () -> Unit,
+    onCustomers: () -> Unit,
+    onEmployees: () -> Unit,
+    canManageEmployees: Boolean
+) {
+    var productCount by remember { mutableStateOf("—") }
+    var customerCount by remember { mutableStateOf("—") }
+    var saleCount by remember { mutableStateOf("—") }
+    LaunchedEffect(Unit) {
+        runCatching {
+            productCount = SupabaseProvider.client.from("products").select()
+                .decodeList<HomeProduct>().size.toString()
+        }
+        runCatching {
+            customerCount = SupabaseProvider.client.from("customers").select()
+                .decodeList<HomeCustomer>().size.toString()
+        }
+        runCatching {
+            saleCount = SupabaseProvider.client.from("sales").select()
+                .decodeList<HomeSale>().size.toString()
+        }
+    }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("مرحباً بك في متجرك", style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold)
+        Text("ملخص SAYER STORE")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            MetricCard("المنتجات", productCount, Modifier.weight(1f))
+            MetricCard("العملاء", customerCount, Modifier.weight(1f))
+            MetricCard("الفواتير", saleCount, Modifier.weight(1f))
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("الوصول السريع", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold)
+                Button(onClick = onProducts, modifier = Modifier.fillMaxWidth()) {
+                    Text("إدارة المنتجات")
+                }
+                Button(onClick = onStock, modifier = Modifier.fillMaxWidth()) {
+                    Text("عرض المخزون")
+                }
+                Button(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
+                    Text("سجل المبيعات")
+                }
+                Button(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
+                    Text("إدارة العملاء")
+                }
+                if (canManageEmployees) {
+                    OutlinedButton(onClick = onEmployees, modifier = Modifier.fillMaxWidth()) {
+                        Text("إدارة الموظفين والصلاحيات")
+                    }
+                }
+            }
+        }
+        Card(Modifier.fillMaxWidth()) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("إعدادات المتجر", style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold)
+                Text("النطاق: متجر واحد")
+                Text("العملة: الريال اليمني (YER)")
+                Text("المستخدم: " + (profile.full_name ?: profile.role_code))
+                Text("الاتصال: Supabase Cloud")
+                Text("عمليات البيع وحركات المخزون تحتاج المعاملات الخادمية الذرية.")
+            }
+        }
+    }
+}
+
+@Composable
+private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
+    Card(modifier) {
+        Column(Modifier.fillMaxWidth().padding(10.dp),
+            horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(value, style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold)
+            Text(label, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+@Composable
+private fun ProductsScreen(role: String) {
+    val products = remember { mutableStateListOf<HomeProduct>() }
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var sku by remember { mutableStateOf("") }
+    var salePrice by remember { mutableStateOf("") }
+    var costPrice by remember { mutableStateOf("") }
+    val canManage = role in listOf("owner", "manager", "warehouse_keeper")
+
+    suspend fun reload() {
+        loading = true
+        try {
+            val rows = SupabaseProvider.client.from("products").select().decodeList<HomeProduct>()
+            products.clear()
+            products.addAll(rows.sortedBy { it.name.lowercase() })
+            message = null
+        } catch (e: Exception) {
+            message = e.message ?: "تعذر تحميل المنتجات."
+        } finally { loading = false }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
+            label = { Text("بحث باسم المنتج أو الرمز") }, singleLine = true)
+        if (canManage) {
+            Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("إضافة منتج", style = MaterialTheme.typography.titleMedium)
+                    OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
+                        label = { Text("اسم المنتج") }, singleLine = true)
+                    OutlinedTextField(sku, { sku = it }, Modifier.fillMaxWidth(),
+                        label = { Text("رمز المنتج SKU") }, singleLine = true)
+                    OutlinedTextField(salePrice, { salePrice = it }, Modifier.fillMaxWidth(),
+                        label = { Text("سعر البيع بالريال") }, singleLine = true)
+                    OutlinedTextField(costPrice, { costPrice = it }, Modifier.fillMaxWidth(),
+                        label = { Text("سعر التكلفة بالريال") }, singleLine = true)
+                    Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                        scope.launch {
+                            busy = true
+                            try {
+                                require(name.isNotBlank()) { "اكتب اسم المنتج." }
+                                val sale = salePrice.toDoubleOrNull() ?: 0.0
+                                val cost = costPrice.toDoubleOrNull() ?: 0.0
+                                require(sale >= 0.0 && cost >= 0.0) { "الأسعار لا يمكن أن تكون سالبة." }
+                                SupabaseProvider.client.from("products").insert(buildJsonObject {
+                                    put("name", name.trim())
+                                    put("sku", sku.trim())
+                                    put("unit_name", "قطعة")
+                                    put("sale_price", sale)
+                                    put("cost_price", cost)
+                                    put("min_stock", 0)
+                                    put("track_stock", true)
+                                    put("is_active", true)
+                                })
+                                name = ""; sku = ""; salePrice = ""; costPrice = ""
+                                message = "تم حفظ المنتج."
+                                reload()
+                            } catch (e: Exception) {
+                                message = e.message ?: "تعذر حفظ المنتج."
+                            } finally { busy = false }
+                        }
+                    }) { Text(if (busy) "جارٍ الحفظ..." else "حفظ المنتج") }
+                }
+            }
+        }
+        if (loading) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(products.filter {
+                    it.name.contains(search, true) ||
+                        (it.sku ?: "").contains(search, true) ||
+                        (it.barcode ?: "").contains(search, true)
+                }, key = { it.id }) { product ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(product.name, fontWeight = FontWeight.Bold)
+                            Text("SKU: " + (product.sku ?: "—") + " · " + product.unit_name)
+                            Text("التكلفة: " + money(product.cost_price) + " · البيع: " + money(product.sale_price))
+                            Text(if (product.is_active) "نشط" else "متوقف")
+                        }
+                    }
+                }
+            }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun CustomersScreen() {
+    val customers = remember { mutableStateListOf<HomeCustomer>() }
+    val scope = rememberCoroutineScope()
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var search by remember { mutableStateOf("") }
+    var name by remember { mutableStateOf("") }
+    var phone by remember { mutableStateOf("") }
+
+    suspend fun reload() {
+        loading = true
+        try {
+            val rows = SupabaseProvider.client.from("customers").select().decodeList<HomeCustomer>()
+            customers.clear()
+            customers.addAll(rows.sortedBy { it.full_name.lowercase() })
+            message = null
+        } catch (e: Exception) {
+            message = e.message ?: "تعذر تحميل العملاء."
+        } finally { loading = false }
+    }
+    LaunchedEffect(Unit) { reload() }
+
+    Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
+        OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
+            label = { Text("بحث عن عميل") }, singleLine = true)
+        Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text("إضافة عميل", style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
+                    label = { Text("اسم العميل") }, singleLine = true)
+                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(),
+                    label = { Text("رقم الهاتف") }, singleLine = true)
+                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                    scope.launch {
+                        busy = true
+                        try {
+                            require(name.isNotBlank()) { "اكتب اسم العميل." }
+                            SupabaseProvider.client.from("customers").insert(buildJsonObject {
+                                put("full_name", name.trim())
+                                put("phone", phone.trim())
+                                put("opening_balance", 0)
+                                put("is_active", true)
+                            })
+                            name = ""; phone = ""
+                            message = "تم حفظ العميل."
+                            reload()
+                        } catch (e: Exception) {
+                            message = e.message ?: "تعذر حفظ العميل."
+                        } finally { busy = false }
+                    }
+                }) { Text(if (busy) "جارٍ الحفظ..." else "حفظ العميل") }
+            }
+        }
+        if (loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
+        else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            items(customers.filter {
+                it.full_name.contains(search, true) || (it.phone ?: "").contains(search, true)
+            }, key = { it.id }) { customer ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp)) {
+                        Text(customer.full_name, fontWeight = FontWeight.Bold)
+                        Text(customer.phone ?: "لا يوجد رقم هاتف")
+                        Text("الرصيد الافتتاحي: " + money(customer.opening_balance))
+                    }
+                }
+            }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+@Composable
+private fun StockScreen() {
+    val stock = remember { mutableStateListOf<HomeStock>() }
+    val products = remember { mutableStateListOf<HomeProduct>() }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            stock.addAll(SupabaseProvider.client.from("warehouse_stock").select().decodeList<HomeStock>())
+            products.addAll(SupabaseProvider.client.from("products").select().decodeList<HomeProduct>())
+        } catch (e: Exception) {
+            message = e.message ?: "تعذر تحميل المخزون."
+        } finally { loading = false }
+    }
+    if (loading) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+    } else {
+        val names = products.associate { it.id to it.name }
+        LazyColumn(Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("أرصدة المخزون", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                Text("الكميات المعروضة من قاعدة البيانات المركزية.")
+                Spacer(Modifier.height(8.dp))
+            }
+            items(stock, key = { it.warehouse_id + "-" + it.product_id }) { row ->
+                Card(Modifier.fillMaxWidth()) {
+                    Row(Modifier.fillMaxWidth().padding(12.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(names[row.product_id] ?: row.product_id, fontWeight = FontWeight.Bold)
+                            Text("المحجوز: " + row.reserved_quantity.toString())
+                        }
+                        Text("المتاح: " + (row.quantity - row.reserved_quantity).toString(),
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+            }
+            if (stock.isEmpty()) item { Text("لا توجد أرصدة مخزون مسجلة بعد.") }
+        }
+    }
+    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+@Composable
+private fun SalesScreen() {
+    val sales = remember { mutableStateListOf<HomeSale>() }
+    var loading by remember { mutableStateOf(true) }
+    var message by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(Unit) {
+        try {
+            sales.addAll(SupabaseProvider.client.from("sales").select().decodeList<HomeSale>())
+        } catch (e: Exception) {
+            message = e.message ?: "تعذر تحميل سجل المبيعات."
+        } finally { loading = false }
+    }
+    if (loading) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+    } else {
+        LazyColumn(Modifier.fillMaxSize().padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            item {
+                Text("سجل المبيعات", style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold)
+                Text("عرض الفواتير المسجلة؛ إنشاء الفاتورة ينتظر معاملة خادمية ذرية.")
+                Spacer(Modifier.height(8.dp))
+            }
+            items(sales, key = { it.id }) { sale ->
+                Card(Modifier.fillMaxWidth()) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text("فاتورة " + (sale.invoice_number ?: sale.id.take(8)),
+                            fontWeight = FontWeight.Bold)
+                        Text("الإجمالي: " + money(sale.total_amount))
+                        Text("المدفوع: " + money(sale.paid_amount))
+                        Text("الحالة: " + sale.status + " · " + sale.currency)
+                        Text(sale.created_at.take(10), style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            if (sales.isEmpty()) item { Text("لا توجد فواتير حتى الآن.") }
+        }
+    }
+    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+}
+
+private fun money(value: Double): String =
+    String.format(java.util.Locale.US, "%,.0f ر.ي", value)
