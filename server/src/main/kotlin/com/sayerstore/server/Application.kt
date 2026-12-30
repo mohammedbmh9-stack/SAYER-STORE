@@ -61,22 +61,22 @@ fun Application.module() {
    }
    get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
    get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
-   get("/api/v1/products"){call.respond(Database.listProducts())}
+   get("/api/v1/products"){call.respond(mapOf("items" to Database.listProducts()))}
    post("/api/v1/products"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
     val r=call.receive<ProductRequest>()
     if(r.sku.isBlank()||r.name.isBlank()||r.salePrice<0||r.costPrice<0||r.minStock<0){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من رمز الصنف واسمه وأسعاره وكميته الدنيا."));return@post}
     call.respond(HttpStatusCode.Created,Database.createProduct(r))
    }
-   get("/api/v1/categories"){call.respond(Database.listCategories())}
+   get("/api/v1/categories"){call.respond(mapOf("items" to Database.listCategories()))}
    post("/api/v1/categories"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الأقسام."));return@post}
     val r=call.receive<CategoryRequest>()
     if(r.code.isBlank()||r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("رمز القسم واسمه مطلوبان."));return@post}
     call.respond(HttpStatusCode.Created,Database.createCategory(r))
    }
-   get("/api/v1/warehouses"){call.respond(Database.listWarehouses())}
-   get("/api/v1/customers"){call.respond(Database.listCustomers())}
+   get("/api/v1/warehouses"){call.respond(mapOf("items" to Database.listWarehouses()))}
+   get("/api/v1/customers"){call.respond(mapOf("items" to Database.listCustomers()))}
    post("/api/v1/customers"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة العملاء."));return@post}
     val r=call.receive<CustomerRequest>()
@@ -85,7 +85,7 @@ fun Application.module() {
    }
    get("/api/v1/inventory/stock"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المخزون."));return@get}
-    call.respond(Database.listStock())
+    call.respond(mapOf("items" to Database.listStock()))
    }
    post("/api/v1/inventory/adjustments"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسوية المخزون."));return@post}

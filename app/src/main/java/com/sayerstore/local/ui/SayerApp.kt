@@ -22,6 +22,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sayerstore.local.data.LocalApi
 import com.sayerstore.local.data.ServerSettings
+import com.sayerstore.local.ui.ProductsWorkspace
+import com.sayerstore.local.ui.CategoriesWorkspace
+import com.sayerstore.local.ui.CustomersWorkspace
+import com.sayerstore.local.ui.InventoryWorkspace
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
@@ -216,7 +220,11 @@ private enum class Section(val title:String) {
      Section.entries.filter{it!=Section.HOME&&it!=Section.SETTINGS}.forEach{item->ElevatedCard(onClick={onSection(item)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)){Row(Modifier.padding(17.dp),verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("فتح",color=MaterialTheme.colorScheme.primary)}}}
     }
     Section.SETTINGS->{Text("إعدادات المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("إعدادات الخادم والهوية البصرية وملف المتجر ستظهر بعد اكتمال واجهات إعداد المتجر.")}
-    else->{Text(section.title,fontSize=24.sp,fontWeight=FontWeight.Bold);Text("سيتم ربط أدوات هذا القسم بخدمات الخادم قبل تفعيل العمليات التجارية. لا يتم اعتماد أي بيع أو حركة مخزون من هذه الواجهة حالياً.");if(error.isNotBlank())ErrorText(error);Button(onClick={onSection(Section.HOME)}){Text("العودة للرئيسية")}}
+    Section.PRODUCTS->ProductsWorkspace(api)
+    Section.CATEGORIES->CategoriesWorkspace(api)
+    Section.CUSTOMERS->CustomersWorkspace(api)
+    Section.INVENTORY->InventoryWorkspace(api)
+    else->{Text(section.title,fontSize=24.sp,fontWeight=FontWeight.Bold);Text("تُفعّل وظائف هذا القسم بعد اكتمال خدمة الخادم واختبار دورة عمله. لا يتم تسجيل عمليات شكلية.");if(error.isNotBlank())ErrorText(error);Button(onClick={onSection(Section.HOME)}){Text("العودة للرئيسية")}}
    }
    if(error.isNotBlank()&&section==Section.HOME)ErrorText(error)
   }
