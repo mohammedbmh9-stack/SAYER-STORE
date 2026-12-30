@@ -23,7 +23,7 @@ fun main(args:Array<String>)=EngineMain.main(args)
 fun Application.module() {
  Database.start(System.getenv("DATABASE_URL")?:error("DATABASE_URL is required"),System.getenv("DATABASE_USER")?:error("DATABASE_USER is required"),System.getenv("DATABASE_PASSWORD")?:error("DATABASE_PASSWORD is required"))
  install(ContentNegotiation){json(Json{ignoreUnknownKeys=true;explicitNulls=false})}
- install(StatusPages){exception<Throwable>{call,cause->environment.log.error("Request failed",cause);call.respond(HttpStatusCode.InternalServerError,ApiMessage("حدث خطأ داخلي. راجع سجل الخادم."))}}
+ install(StatusPages){exception<Throwable>{call,cause->this@module.environment.log.error("Request failed",cause);call.respond(HttpStatusCode.InternalServerError,ApiMessage("حدث خطأ داخلي. راجع سجل الخادم."))}}
  val secret=System.getenv("JWT_SECRET")?:error("JWT_SECRET is required")
  require(secret.length>=48){"JWT_SECRET must contain at least 48 characters"}
  val issuer=System.getenv("JWT_ISSUER")?:"sayer-store-local"
