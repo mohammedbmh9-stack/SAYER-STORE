@@ -693,10 +693,10 @@ private fun CustomersScreen() {
                             if (targetId == null) {
                                 SupabaseProvider.client.from("customers").insert(buildJsonObject {
                                     put("full_name", submittedName)
-                                    put("phone", submittedPhone ?: JsonNull)
-                                    put("email", submittedEmail ?: JsonNull)
-                                    put("address", submittedAddress ?: JsonNull)
-                                    put("notes", submittedNotes ?: JsonNull)
+                                    if (submittedPhone == null) put("phone", JsonNull) else put("phone", submittedPhone)
+                                    if (submittedEmail == null) put("email", JsonNull) else put("email", submittedEmail)
+                                    if (submittedAddress == null) put("address", JsonNull) else put("address", submittedAddress)
+                                    if (submittedNotes == null) put("notes", JsonNull) else put("notes", submittedNotes)
                                     put("opening_balance", 0)
                                     put("is_active", true)
                                 })
