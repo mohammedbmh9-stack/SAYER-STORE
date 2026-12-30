@@ -51,6 +51,14 @@ private data class OpProduct(
 )
 
 @Serializable
+private data class OpCustomer(
+    val id: String,
+    val full_name: String,
+    val phone: String? = null,
+    val is_active: Boolean = true
+)
+
+@Serializable
 private data class OpWarehouse(
     val id: String,
     val name: String,
@@ -105,10 +113,12 @@ private data class SaleDraftLine(
 @Composable
 fun NewSaleForm(onCompleted: () -> Unit) {
     val products = remember { mutableStateListOf<OpProduct>() }
+    val customers = remember { mutableStateListOf<OpCustomer>() }
     val warehouses = remember { mutableStateListOf<OpWarehouse>() }
     val basket = remember { mutableStateListOf<SaleDraftLine>() }
     val scope = rememberCoroutineScope()
     var product by remember { mutableStateOf<OpProduct?>(null) }
+    var selectedCustomer by remember { mutableStateOf<OpCustomer?>(null) }
     var warehouse by remember { mutableStateOf<OpWarehouse?>(null) }
     var quantity by remember { mutableStateOf("1") }
     var price by remember { mutableStateOf("") }
@@ -123,6 +133,10 @@ fun NewSaleForm(onCompleted: () -> Unit) {
             products.addAll(
                 SupabaseProvider.client.from("products").select()
                     .decodeList<OpProduct>().filter { it.is_active }
+            )
+            customers.addAll(
+                SupabaseProvider.client.from("customers").select()
+                    .decodeList<OpCustomer>().filter { it.is_active }
             )
             product = products.firstOrNull()
             price = product?.sale_price?.toString() ?: ""
@@ -163,6 +177,20 @@ fun NewSaleForm(onCompleted: () -> Unit) {
             ) {
                 product = it
                 price = it.sale_price.toString()
+            }
+        }
+
+        if (customers.isNotEmpty()) {
+            ChoiceSelector(
+                "العميل (اختياري للبيع النقدي)",
+                selectedCustomer?.full_name ?: "مبيعات عامة / اختر عميل",
+                customers,
+                { it.full_name + (it.phone?.let { phone -> " · " + phone } ?: "") }
+            ) { selectedCustomer = it }
+            if (selectedCustomer != null) {
+                OutlinedButton(onClick = { selectedCustomer = null }) {
+                    Text("إلغاء ربط العميل")
+                }
             }
         }
 
@@ -262,7 +290,8 @@ fun NewSaleForm(onCompleted: () -> Unit) {
             modifier = Modifier.fillMaxWidth(),
             enabled = !busy && basket.isNotEmpty() && warehouse != null
                 && (paid.toDoubleOrNull() ?: -1.0) >= 0.0
-                && (paid.toDoubleOrNull() ?: 0.0) <= total,
+                && (paid.toDoubleOrNull() ?: 0.0) <= total
+                && ((paid.toDoubleOrNull() ?: 0.0) >= total || selectedCustomer != null),
             onClick = {
                 scope.launch {
                     busy = true
@@ -275,7 +304,8 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                                 put("action", "create_sale")
                                 put("idempotency_key", java.util.UUID.randomUUID().toString())
                                 put("warehouse_id", warehouse!!.id)
-                                put("customer_id", JsonNull)
+                                if (selectedCustomer == null) put("customer_id", JsonNull)
+                                else put("customer_id", selectedCustomer!!.id)
                                 put("discount_amount", 0)
                                 put("tax_amount", 0)
                                 put("paid_amount", paidValue)
@@ -295,6 +325,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                         message = "تم تسجيل الفاتورة وتحديث المخزون مركزياً."
                         basket.clear()
                         paid = "0"
+                        selectedCustomer = null
                         onCompleted()
                     } catch (e: Exception) {
                         message = e.message ?: "تعذر تسجيل البيع. تحقق من المخزون والاتصال."
