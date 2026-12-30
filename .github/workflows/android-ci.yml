@@ -1,11 +1,19 @@
 name: SAYER STORE Local Build
+
 on:
   push:
     branches: [main, master, local-network-rebuild]
   pull_request:
     branches: [main, master, local-network-rebuild]
   workflow_dispatch:
-permissions: { contents: read }
+
+concurrency:
+  group: sayer-local-build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 jobs:
   android:
     name: Build Android APK
@@ -13,26 +21,63 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: android-actions/setup-android@v4
         with:
           packages: 'platform-tools platforms;android-36 build-tools;36.0.0'
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.13' }
-      - run: gradle --no-daemon :app:assembleDebug
+        with:
+          gradle-version: '8.13'
+      - name: Assemble debug APK
+        run: gradle --no-daemon :app:assembleDebug
       - uses: actions/upload-artifact@v4
         with:
           name: sayer-store-local-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 30
+
   backend:
     name: Build Ktor Server
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
-        with: { distribution: temurin, java-version: '17' }
+        with:
+          distribution: temurin
+          java-version: '17'
       - uses: gradle/actions/setup-gradle@v4
-        with: { gradle-version: '8.13' }
-      - run: gradle --no-daemon :server:build
+        with:
+          gradle-version: '8.13'
+      - name: Compile local server
+        run: gradle --no-daemon :server:build
+
+  database:
+    name: PostgreSQL schema and migration smoke test
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: sayer_store
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d sayer_store"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL client
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Apply and verify schema
+        env:
+          POSTGRES_DB: sayer_store
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        run: bash scripts/test-schema.sh

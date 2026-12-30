@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+set -euo pipefail
+DB_HOST="${DB_HOST:-127.0.0.1}"
+DB_PORT="${DB_PORT:-5432}"
+DB_NAME="${POSTGRES_DB:-sayer_store}"
+DB_USER="${POSTGRES_USER:-postgres}"
+DB_PASSWORD="${POSTGRES_PASSWORD:-test-only-password}"
+export PGPASSWORD="$DB_PASSWORD"
+PSQL=(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_STOP=1)
+
+"${PSQL[@]}" -f server/src/main/resources/db/migration/V1__initial_schema.sql
+"${PSQL[@]}" -f server/src/main/resources/db/migration/V2__purchases_and_accounting.sql
+# Both migrations must be safe to re-run.
+"${PSQL[@]}" -f server/src/main/resources/db/migration/V1__initial_schema.sql
+"${PSQL[@]}" -f server/src/main/resources/db/migration/V2__purchases_and_accounting.sql
+
+"${PSQL[@]}" <<'SQL'
+DO $$
+DECLARE
+    v_missing text;
+    v_table_count integer;
+    v_account_count integer;
+BEGIN
+    SELECT string_agg(required.name, ', ')
+    INTO v_missing
+    FROM (VALUES
+        ('app_users'), ('store_settings'), ('products'), ('categories'),
+        ('warehouses'), ('warehouse_stock'), ('stock_movements'),
+        ('customers'), ('suppliers'), ('orders'), ('order_items'),
+        ('purchases'), ('purchase_items'), ('supplier_payments'),
+        ('payments'), ('payment_wallets'), ('shipments'),
+        ('accounts'), ('journal_entries'), ('journal_lines'),
+        ('expenses'), ('audit_logs'), ('idempotency_keys')
+    ) AS required(name)
+    WHERE to_regclass('public.' || required.name) IS NULL;
+
+    IF v_missing IS NOT NULL THEN
+        RAISE EXCEPTION 'Required database tables missing: %', v_missing;
+    END IF;
+
+    SELECT count(*) INTO v_account_count
+    FROM public.accounts
+    WHERE code IN ('1000','1010','1020','1030','1200','1300','2000','4000','5000','6100');
+
+    IF v_account_count <> 10 THEN
+        RAISE EXCEPTION 'Expected 10 default accounting accounts, found %', v_account_count;
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname='journal_balance_guard' AND NOT tgisinternal) THEN
+        RAISE EXCEPTION 'Deferred journal balance trigger is missing';
+    END IF;
+
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_indexes
+        WHERE schemaname='public' AND tablename='idempotency_keys'
+    ) THEN
+        RAISE EXCEPTION 'Idempotency table/index is missing';
+    END IF;
+END
+$$;
+SQL
+echo "PostgreSQL 17 schema smoke test passed."
