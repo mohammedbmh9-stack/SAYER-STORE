@@ -523,7 +523,10 @@ private fun ProductsScreen(role: String) {
                             val categoryName = categories.firstOrNull { it.id == product.category_id }?.name
                             Text("SKU: " + (product.sku ?: "—") + " · " + product.unit_name)
                             categoryName?.let { Text("التصنيف: " + it) }
-                            Text("التكلفة: " + money(product.cost_price) + " · البيع: " + money(product.sale_price))
+                            if (role != "salesperson") {
+                                Text("التكلفة: " + money(product.cost_price))
+                            }
+                            Text("البيع: " + money(product.sale_price))
                             Text(if (product.is_active) "نشط" else "متوقف")
                         }
                     }
