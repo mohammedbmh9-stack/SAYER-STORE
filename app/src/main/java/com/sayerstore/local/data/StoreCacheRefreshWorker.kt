@@ -41,7 +41,7 @@ class StoreCacheRefreshWorker(
             for ((resource, path) in resources) {
                 val response = api.request("GET", path, authenticated = true)
                 if (!response.ok) {
-                    if (response.code == 401 || response.code == 403) return@withContext Result.success()
+                    return@withContext Result.retry()
                     return@withContext Result.retry()
                 }
                 cache.save(resource, response.body.toString())
