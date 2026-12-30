@@ -122,6 +122,7 @@ fun StoreApplication(onLogout: () -> Unit) {
     var showEmployees by remember { mutableStateOf(false) }
     var showCategories by remember { mutableStateOf(false) }
     var showReports by remember { mutableStateOf(false) }
+    var showSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
@@ -155,6 +156,17 @@ fun StoreApplication(onLogout: () -> Unit) {
             Text(errorMessage ?: "الحساب غير مفعّل", color = MaterialTheme.colorScheme.error)
             Spacer(Modifier.height(12.dp))
             OutlinedButton(onClick = onLogout) { Text("العودة إلى تسجيل الدخول") }
+        }
+        return
+    }
+
+    if (showSettings) {
+        Column(Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showSettings = false },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("العودة إلى لوحة المتجر") }
+            StoreSettingsScreen()
         }
         return
     }
@@ -242,12 +254,14 @@ fun StoreApplication(onLogout: () -> Unit) {
                     onAccounting = { selectedTab = HomeTab.ACCOUNTING },
                     onCategories = { showCategories = true },
                     onReports = { showReports = true },
+                    onSettings = { showSettings = true },
                     onEmployees = { showEmployees = true },
                     canManageEmployees = isAdmin,
                     canManagePurchases = canManagePurchases,
                     canManageAccounting = canManageAccounting,
                     canManageCategories = canManageCategories,
-                    canViewReports = canViewReports
+                    canViewReports = canViewReports,
+                    canManageSettings = isAdmin
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
                 HomeTab.STOCK -> StockScreen(role = current.role_code)
@@ -271,12 +285,14 @@ private fun DashboardScreen(
     onAccounting: () -> Unit,
     onCategories: () -> Unit,
     onReports: () -> Unit,
+    onSettings: () -> Unit,
     onEmployees: () -> Unit,
     canManageEmployees: Boolean,
     canManagePurchases: Boolean,
     canManageAccounting: Boolean,
     canManageCategories: Boolean,
-    canViewReports: Boolean
+    canViewReports: Boolean,
+    canManageSettings: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -339,6 +355,11 @@ private fun DashboardScreen(
                 if (canViewReports) {
                     OutlinedButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
                         Text("التقارير التشغيلية")
+                    }
+                }
+                if (canManageSettings) {
+                    OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
+                        Text("إعدادات المتجر")
                     }
                 }
                 if (canManageEmployees) {
@@ -830,6 +851,60 @@ private fun ReportsScreen() {
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.error
         )
+        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
+
+
+@Serializable
+private data class HomeStoreSettings(
+    val id: Int,
+    val store_name: String,
+    val base_currency: String,
+    val timezone: String,
+    val locale: String
+)
+
+@Composable
+private fun StoreSettingsScreen() {
+    var settings by remember { mutableStateOf<HomeStoreSettings?>(null) }
+    var loading by remember { mutableStateOf(true) }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(Unit) {
+        try {
+            settings = SupabaseProvider.client.from("store_settings")
+                .select().decodeList<HomeStoreSettings>().firstOrNull()
+            if (settings == null) error = "لم يتم إعداد سجل المتجر بعد."
+        } catch (e: Exception) {
+            error = e.message ?: "تعذر تحميل إعدادات المتجر."
+        } finally { loading = false }
+    }
+
+    if (loading) {
+        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.Center) { CircularProgressIndicator() }
+        return
+    }
+
+    Column(Modifier.fillMaxSize().padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text("إعدادات المتجر", style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold)
+        settings?.let { config ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("اسم المتجر", style = MaterialTheme.typography.labelMedium)
+                    Text(config.store_name, style = MaterialTheme.typography.titleLarge)
+                    Text("العملة الأساسية: " + config.base_currency)
+                    Text("المنطقة الزمنية: " + config.timezone)
+                    Text("لغة النظام: " + config.locale)
+                }
+            }
+            Text(
+                "تُقرأ هذه الإعدادات من قاعدة المتجر السحابية. تعديل الإعدادات سيُضاف ضمن صلاحيات الإدارة في المرحلة التالية.",
+                style = MaterialTheme.typography.bodySmall
+            )
+        }
         error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
