@@ -90,6 +90,30 @@ fun Application.module() {
     call.respond(HttpStatusCode.Created,Database.createCategory(r))
    }
    get("/api/v1/warehouses"){call.respond(mapOf("items" to Database.listWarehouses()))}
+   get("/api/v1/suppliers"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض الموردين."));return@get}
+    call.respond(mapOf("items" to Database.listSuppliers()))
+   }
+   post("/api/v1/suppliers"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إضافة الموردين."));return@post}
+    val r=call.receive<SupplierRequest>()
+    if(r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم المورد مطلوب."));return@post}
+    call.respond(HttpStatusCode.Created,Database.createSupplier(r))
+   }
+   get("/api/v1/purchases"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المشتريات."));return@get}
+    call.respond(mapOf("items" to Database.listPurchases()))
+   }
+   post("/api/v1/purchases/receive"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية استلام المشتريات."));return@post}
+    val principal=call.principal<JWTPrincipal>()!!
+    val r=call.receive<PurchaseRequest>()
+    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length<16||r.items.any{it.quantity<=0||it.unitCost<0}||r.paidAmount<0||r.discountAmount<0){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والتكلفة والخصم والمبلغ المدفوع."));return@post
+    }
+    call.respond(Database.receivePurchase(principal.payload.subject,r))
+   }
+
    get("/api/v1/customers"){call.respond(mapOf("items" to Database.listCustomers()))}
    post("/api/v1/customers"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة العملاء."));return@post}
@@ -126,4 +150,10 @@ private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create(
 @Serializable data class SaleRequest(val warehouseId:String,val customerId:String?=null,val paidAmount:Double,val paymentMethod:String="cash",val items:List<SaleLineRequest>,val idempotencyKey:String)
 @Serializable data class SaleResult(val orderId:String,val orderNumber:String,val totalAmount:String,val paidAmount:String,val status:String,val replayed:Boolean=false)
 @Serializable data class SaleListDto(val id:String,val orderNumber:String,val customerName:String?,val totalAmount:String,val paidAmount:String,val status:String,val paymentStatus:String,val createdAt:String)
+@Serializable data class SupplierRequest(val name:String,val phone:String?=null,val email:String?=null)
+@Serializable data class SupplierDto(val id:String,val name:String,val phone:String?,val email:String?,val active:Boolean)
+@Serializable data class PurchaseLineRequest(val productId:String,val quantity:Double,val unitCost:Double)
+@Serializable data class PurchaseRequest(val supplierId:String,val warehouseId:String,val paidAmount:Double,val discountAmount:Double=0.0,val paymentMethod:String="cash",val items:List<PurchaseLineRequest>,val idempotencyKey:String,val notes:String?=null)
+@Serializable data class PurchaseResult(val purchaseId:String,val purchaseNumber:String,val totalAmount:String,val paidAmount:String,val status:String,val replayed:Boolean=false)
+@Serializable data class PurchaseDto(val id:String,val purchaseNumber:String,val supplierName:String,val totalAmount:String,val paidAmount:String,val status:String,val createdAt:String)
 @Serializable data class StoreIdentityRequest(val storeName:String,val description:String?=null,val phone:String?=null,val address:String?=null,val city:String?=null,val primaryColor:String,val secondaryColor:String,val accentColor:String)
