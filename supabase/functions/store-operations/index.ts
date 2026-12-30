@@ -196,7 +196,7 @@ Deno.serve(async (request: Request) => {
       || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
       || typeof body.description !== "string" || body.description.trim().length < 3
       || typeof body.expense_date !== "string"
-      || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.expense_date)
+      || !/^\d{4}-\d{2}-\d{2}$/.test(body.expense_date)
       || !["cash", "bank_transfer"].includes(String(body.payment_method))) {
       return reply(400, { error: "invalid_expense_request" });
     }
