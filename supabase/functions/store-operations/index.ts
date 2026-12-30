@@ -7,7 +7,7 @@ const corsHeaders = {
   "Content-Type": "application/json; charset=utf-8",
 };
 
-function reply(status: number, body: Record<string, unknown>) {
+function reply(status: number, body: unknown) {
   return new Response(JSON.stringify(body), { status, headers: corsHeaders });
 }
 
@@ -90,6 +90,24 @@ Deno.serve(async (request: Request) => {
   }
 
   const action = body.action;
+
+  // Read-only employee catalog endpoint. Customers and guests must use public_catalog.
+  if (action === "list_products") {
+    const staffRoles = ["owner", "manager", "accountant", "warehouse_keeper", "salesperson"];
+    if (!staffRoles.includes(profile.role_code)) {
+      return reply(403, { error: "employee_catalog_forbidden" });
+    }
+    const { data, error } = await admin
+      .from("products")
+      .select("id, sku, barcode, name, description, category_id, unit_name, cost_price, sale_price, min_stock, track_stock, is_active")
+      .order("name", { ascending: true });
+    if (error) {
+      console.error("staff catalog read failed", error.code, error.message);
+      return reply(500, { error: "catalog_unavailable" });
+    }
+    return reply(200, data ?? []);
+  }
+
   const idempotencyKey = body.idempotency_key;
   if (typeof idempotencyKey !== "string" || idempotencyKey.length < 16 || idempotencyKey.length > 120) {
     return reply(400, { error: "valid_idempotency_key_required" });
