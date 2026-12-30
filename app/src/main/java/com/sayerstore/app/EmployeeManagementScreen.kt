@@ -205,6 +205,32 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
                             Text("الهاتف: \${row.profile.phone ?: "—"}")
                             Text("المسمى: \${row.employee?.job_title ?: "—"}")
                             Text(if (row.profile.is_active) "الحالة: نشط" else "الحالة: موقوف")
+                            Text("تغيير الدور")
+                            staffRoles.filter { it.first != "owner" && it.first != row.profile.role_code }.forEach { (nextRole, nextLabel) ->
+                                OutlinedButton(
+                                    enabled = !busy,
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            message = null
+                                            try {
+                                                SupabaseProvider.client.functions.invoke(
+                                                    function = "employee-admin",
+                                                    body = buildJsonObject {
+                                                        put("action", "update")
+                                                        put("profile_id", row.profile.id)
+                                                        put("role_code", nextRole)
+                                                    }
+                                                )
+                                                reload()
+                                                message = "تم تحديث دور الموظف."
+                                            } catch (error: Exception) {
+                                                message = error.message ?: "تعذر تغيير الدور."
+                                            } finally { busy = false }
+                                        }
+                                    }
+                                ) { Text("تعيين: $nextLabel") }
+                            }
                             if (row.profile.role_code != "owner" && row.profile.role_code != "pending") {
                                 OutlinedButton(
                                     enabled = !busy,
