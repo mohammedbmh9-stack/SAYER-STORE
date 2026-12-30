@@ -50,6 +50,14 @@ private data class HomeProfile(
 )
 
 @Serializable
+private data class HomeCategory(
+    val id: String,
+    val name: String,
+    val description: String? = null,
+    val is_active: Boolean = true
+)
+
+@Serializable
 private data class HomeProduct(
     val id: String,
     val sku: String? = null,
@@ -109,6 +117,7 @@ fun StoreApplication(onLogout: () -> Unit) {
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var selectedTab by remember { mutableStateOf(HomeTab.DASHBOARD) }
     var showEmployees by remember { mutableStateOf(false) }
+    var showCategories by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         try {
@@ -146,6 +155,17 @@ fun StoreApplication(onLogout: () -> Unit) {
         return
     }
 
+    if (showCategories) {
+        Column(Modifier.fillMaxSize()) {
+            OutlinedButton(
+                onClick = { showCategories = false },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)
+            ) { Text("العودة إلى لوحة المتجر") }
+            CategoriesScreen()
+        }
+        return
+    }
+
     if (showEmployees) {
         Column(Modifier.fillMaxSize()) {
             OutlinedButton(
@@ -160,6 +180,7 @@ fun StoreApplication(onLogout: () -> Unit) {
     val isAdmin = current.role_code == "owner" || current.role_code == "manager"
     val canManagePurchases = current.role_code in listOf("owner", "manager", "accountant", "warehouse_keeper")
     val canManageAccounting = current.role_code in listOf("owner", "manager", "accountant")
+    val canManageCategories = current.role_code in listOf("owner", "manager", "warehouse_keeper")
     Scaffold(
         bottomBar = {
             NavigationBar {
@@ -203,10 +224,12 @@ fun StoreApplication(onLogout: () -> Unit) {
                     onCustomers = { selectedTab = HomeTab.CUSTOMERS },
                     onPurchases = { selectedTab = HomeTab.PURCHASES },
                     onAccounting = { selectedTab = HomeTab.ACCOUNTING },
+                    onCategories = { showCategories = true },
                     onEmployees = { showEmployees = true },
                     canManageEmployees = isAdmin,
                     canManagePurchases = canManagePurchases,
-                    canManageAccounting = canManageAccounting
+                    canManageAccounting = canManageAccounting,
+                    canManageCategories = canManageCategories
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
                 HomeTab.STOCK -> StockScreen(role = current.role_code)
@@ -228,10 +251,12 @@ private fun DashboardScreen(
     onCustomers: () -> Unit,
     onPurchases: () -> Unit,
     onAccounting: () -> Unit,
+    onCategories: () -> Unit,
     onEmployees: () -> Unit,
     canManageEmployees: Boolean,
     canManagePurchases: Boolean,
-    canManageAccounting: Boolean
+    canManageAccounting: Boolean,
+    canManageCategories: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -284,6 +309,11 @@ private fun DashboardScreen(
                 if (canManageAccounting) {
                     Button(onClick = onAccounting, modifier = Modifier.fillMaxWidth()) {
                         Text("المصروفات والحسابات")
+                    }
+                }
+                if (canManageCategories) {
+                    OutlinedButton(onClick = onCategories, modifier = Modifier.fillMaxWidth()) {
+                        Text("إدارة تصنيفات المنتجات")
                     }
                 }
                 if (canManageEmployees) {
@@ -592,3 +622,83 @@ private fun SalesScreen() {
 
 private fun money(value: Double): String =
     String.format(java.util.Locale.US, "%,.0f ر.ي", value)
+
+
+@Composable
+private fun CategoriesScreen() {
+    val categories = remember { mutableStateListOf<HomeCategory>() }
+    val scope = rememberCoroutineScope()
+    var name by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() {
+        val rows = SupabaseProvider.client.from("categories")
+            .select().decodeList<HomeCategory>()
+        categories.clear()
+        categories.addAll(rows.sortedBy { it.name.lowercase() })
+    }
+
+    LaunchedEffect(Unit) {
+        try { reload() }
+        catch (e: Exception) { message = e.message ?: "تعذر تحميل التصنيفات." }
+        finally { loading = false }
+    }
+
+    Column(Modifier.fillMaxSize().padding(16.dp)) {
+        Text("تصنيفات المنتجات", style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.Bold)
+        OutlinedTextField(
+            value = name, onValueChange = { name = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("اسم التصنيف") },
+            singleLine = true
+        )
+        OutlinedTextField(
+            value = description, onValueChange = { description = it },
+            modifier = Modifier.fillMaxWidth(), label = { Text("الوصف (اختياري)") },
+            singleLine = true
+        )
+        Button(
+            enabled = !busy && name.isNotBlank(),
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        SupabaseProvider.client.from("categories").insert(buildJsonObject {
+                            put("name", name.trim())
+                            put("description", description.trim().ifBlank { null })
+                            put("is_active", true)
+                        })
+                        name = ""
+                        description = ""
+                        message = "تم حفظ التصنيف."
+                        reload()
+                    } catch (e: Exception) {
+                        message = e.message ?: "تعذر حفظ التصنيف."
+                    } finally { busy = false }
+                }
+            }
+        ) { Text(if (busy) "جارٍ الحفظ..." else "إضافة تصنيف") }
+
+        if (loading) {
+            CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
+        } else {
+            LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(categories, key = { it.id }) { category ->
+                    Card(Modifier.fillMaxWidth()) {
+                        Column(Modifier.padding(12.dp)) {
+                            Text(category.name, fontWeight = FontWeight.Bold)
+                            Text(category.description ?: "بدون وصف")
+                            Text(if (category.is_active) "نشط" else "متوقف")
+                        }
+                    }
+                }
+                if (categories.isEmpty()) item { Text("لا توجد تصنيفات بعد.") }
+            }
+        }
+        message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+    }
+}
