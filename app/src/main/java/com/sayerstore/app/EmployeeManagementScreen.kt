@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -29,6 +30,7 @@ import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.result.decodeList
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -64,6 +66,13 @@ private data class StaffPermission(
     val permission_code: String
 )
 
+@Serializable
+private data class PermissionCatalog(
+    val code: String,
+    val name_ar: String,
+    val description: String? = null
+)
+
 private data class StaffRow(val profile: StaffProfile, val employee: StaffEmployee?)
 
 @Composable
@@ -71,6 +80,8 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
     val scope = rememberCoroutineScope()
     val staff = remember { mutableStateListOf<StaffRow>() }
     val rolePermissions = remember { mutableStateListOf<StaffPermission>() }
+    val permissionCatalog = remember { mutableStateListOf<PermissionCatalog>() }
+    val selectedPermissions = remember { mutableStateListOf<String>() }
     var email by remember { mutableStateOf("") }
     var fullName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
@@ -96,6 +107,12 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
             rolePermissions.addAll(
                 SupabaseProvider.client.from("role_permissions").select().decodeList<StaffPermission>()
             )
+            permissionCatalog.clear()
+            permissionCatalog.addAll(
+                SupabaseProvider.client.from("permissions").select().decodeList<PermissionCatalog>()
+            )
+            selectedPermissions.clear()
+            selectedPermissions.addAll(rolePermissions.filter { it.role_code == permissionRole }.map { it.permission_code })
         } catch (error: Exception) {
             message = error.message ?: "تعذر تحميل بيانات الموظفين."
         } finally {
@@ -123,7 +140,7 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
                 OutlinedTextField(jobTitle, { jobTitle = it }, label = { Text("المسمى الوظيفي") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(employeeNumber, { employeeNumber = it }, label = { Text("الرقم الوظيفي (اختياري)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Text("الدور الوظيفي")
-                staffRoles.filter { it.first != "owner" && it.first != "manager" }.forEach { (code, label) ->
+                staffRoles.filter { it.first != "owner" }.forEach { (code, label) ->
                     OutlinedButton(onClick = { selectedRole = code }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedRole == code) "✓ $label" else label)
                     }
