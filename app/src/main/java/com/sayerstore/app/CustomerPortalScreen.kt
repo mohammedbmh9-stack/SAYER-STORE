@@ -45,7 +45,7 @@ private data class CustomerCatalogItem(
 )
 
 @Composable
-fun CustomerPortalScreen(onLogout: () -> Unit) {
+fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
     val products = remember { mutableStateListOf<CustomerCatalogItem>() }
     val scope = rememberCoroutineScope()
     var search by remember { mutableStateOf("") }
@@ -55,7 +55,7 @@ fun CustomerPortalScreen(onLogout: () -> Unit) {
     suspend fun refresh() {
         loading = true
         try {
-            val rows = SupabaseProvider.client.from("products").select()
+            val rows = SupabaseProvider.client.from("public_catalog").select()
                 .decodeList<CustomerCatalogItem>()
             products.clear()
             products.addAll(rows.filter { it.is_active }.sortedBy { it.name.lowercase() })
@@ -79,7 +79,7 @@ fun CustomerPortalScreen(onLogout: () -> Unit) {
                 Text("SAYER STORE", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Text("متجر المنتجات", style = MaterialTheme.typography.bodySmall)
             }
-            OutlinedButton(onClick = onLogout) { Text("تسجيل الخروج") }
+            if (onLogout != null) { OutlinedButton(onClick = onLogout) { Text(if (isGuest) "إنهاء التصفح" else "تسجيل الخروج") } }
         }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
@@ -118,7 +118,7 @@ fun CustomerPortalScreen(onLogout: () -> Unit) {
             enabled = !loading
         ) { Text("تحديث المنتجات") }
         Text(
-            "لإتمام الطلب، تواصل مع المتجر أو اطلب من موظف المبيعات تسجيل طلبك.",
+            if (isGuest) "أنت تتصفح كضيف. أنشئ حساب عميل لتسجيل الدخول ومتابعة مشترياتك." else "لإتمام الطلب، تواصل مع المتجر أو اطلب من موظف المبيعات تسجيل طلبك.",
             style = MaterialTheme.typography.bodySmall
         )
     }
