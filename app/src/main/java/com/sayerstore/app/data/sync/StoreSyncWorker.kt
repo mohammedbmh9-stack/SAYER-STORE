@@ -10,6 +10,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.sayerstore.app.SupabaseProvider
 import com.sayerstore.app.data.local.StoreDatabase
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.functions.invoke
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.json.Json
