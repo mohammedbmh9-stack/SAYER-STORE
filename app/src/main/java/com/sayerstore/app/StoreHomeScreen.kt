@@ -42,6 +42,7 @@ import io.github.jan.supabase.postgrest.from
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
@@ -82,7 +83,7 @@ private suspend fun loadHomeProducts(): List<HomeProduct> {
         function = "store-operations",
         body = buildJsonObject { put("action", "list_products") }
     )
-    return Json { ignoreUnknownKeys = true }.decodeFromString(response.bodyAsText())
+    return Json { ignoreUnknownKeys = true }.decodeFromString<List<HomeProduct>>(response.bodyAsText())
 }
 
 @Serializable
