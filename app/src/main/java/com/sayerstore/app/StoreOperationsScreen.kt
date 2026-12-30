@@ -439,3 +439,186 @@ fun PurchaseManagementScreen() {
         item { message?.let { Text(it, color = MaterialTheme.colorScheme.error) } }
     }
 }
+
+
+@Serializable
+private data class FinanceAccount(
+    val id: String,
+    val code: String,
+    val name_ar: String,
+    val account_type: String,
+    val is_active: Boolean = true
+)
+
+@Serializable
+private data class ExpenseRecord(
+    val id: String,
+    val expense_number: String? = null,
+    val description: String,
+    val amount: Double,
+    val currency: String = "YER",
+    val expense_date: String,
+    val payment_method: String
+)
+
+@Composable
+fun ExpensesScreen() {
+    val scope = rememberCoroutineScope()
+    var accounts by remember { mutableStateOf<List<FinanceAccount>>(emptyList()) }
+    var expenses by remember { mutableStateOf<List<ExpenseRecord>>(emptyList()) }
+    var selectedAccount by remember { mutableStateOf<FinanceAccount?>(null) }
+    var amount by remember { mutableStateOf("") }
+    var description by remember { mutableStateOf("") }
+    var expenseDate by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var paymentMethod by remember { mutableStateOf("cash") }
+    var loading by remember { mutableStateOf(true) }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+
+    suspend fun reload() {
+        val accountRows = SupabaseProvider.client.from("accounts")
+            .select().decodeList<FinanceAccount>()
+        accounts = accountRows.filter { it.is_active }
+        if (selectedAccount == null) {
+            selectedAccount = accounts.firstOrNull {
+                it.account_type == "expense" && it.code == "6100"
+            } ?: accounts.firstOrNull { it.account_type == "expense" }
+        }
+        expenses = SupabaseProvider.client.from("expenses")
+            .select().decodeList<ExpenseRecord>()
+            .sortedByDescending { it.expense_date }
+    }
+
+    LaunchedEffect(Unit) {
+        try {
+            reload()
+        } catch (e: Exception) {
+            message = e.message ?: "تعذر تحميل الحسابات والمصروفات."
+        } finally {
+            loading = false
+        }
+    }
+
+    if (loading) {
+        CircularProgressIndicator(Modifier.padding(16.dp))
+        return
+    }
+
+    val expenseAccounts = accounts.filter { it.account_type == "expense" }
+    val cashCode = if (paymentMethod == "cash") "1110" else "1120"
+    val cashAccount = accounts.firstOrNull { it.code == cashCode && it.account_type == "asset" }
+    val parsedAmount = amount.toDoubleOrNull()
+
+    LazyColumn(
+        Modifier.fillMaxSize().padding(horizontal = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        item {
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("تسجيل مصروف", style = MaterialTheme.typography.titleLarge)
+                    if (expenseAccounts.isNotEmpty()) {
+                        ChoiceSelector(
+                            "بند المصروف",
+                            selectedAccount?.name_ar ?: "اختر حساب المصروف",
+                            expenseAccounts,
+                            { it.code + " · " + it.name_ar }
+                        ) { selectedAccount = it }
+                    } else {
+                        Text("لا يوجد حساب مصروف نشط.")
+                    }
+                    OutlinedTextField(
+                        value = description,
+                        onValueChange = { description = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("بيان المصروف") },
+                        singleLine = false
+                    )
+                    OutlinedTextField(
+                        value = amount,
+                        onValueChange = { amount = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("المبلغ بالريال اليمني") },
+                        singleLine = true
+                    )
+                    OutlinedTextField(
+                        value = expenseDate,
+                        onValueChange = { expenseDate = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        label = { Text("التاريخ (YYYY-MM-DD)") },
+                        singleLine = true
+                    )
+                    ChoiceSelector(
+                        "طريقة الدفع",
+                        if (paymentMethod == "cash") "نقداً" else "تحويل بنكي",
+                        listOf("cash", "bank_transfer"),
+                        { if (it == "cash") "نقداً" else "تحويل بنكي" }
+                    ) { paymentMethod = it }
+                    Text(
+                        "سيُرحّل المصروف إلى حساب " +
+                            if (paymentMethod == "cash") "الصندوق" else "البنك",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !busy && selectedAccount != null && cashAccount != null
+                            && !parsedAmount.isNullOrNaNOrNonPositive()
+                            && description.trim().length >= 3
+                            && expenseDate.matches(Regex("\\d{4}-\\d{2}-\\d{2}")),
+                        onClick = {
+                            scope.launch {
+                                busy = true
+                                message = null
+                                try {
+                                    val value = amount.toDouble()
+                                    java.time.LocalDate.parse(expenseDate)
+                                    SupabaseProvider.client.functions.invoke(
+                                        function = "store-operations",
+                                        body = buildJsonObject {
+                                            put("action", "create_expense")
+                                            put("idempotency_key", java.util.UUID.randomUUID().toString())
+                                            put("expense_account_id", selectedAccount!!.id)
+                                            put("cash_account_id", cashAccount!!.id)
+                                            put("amount", value)
+                                            put("description", description.trim())
+                                            put("expense_date", expenseDate)
+                                            put("payment_method", paymentMethod)
+                                        }
+                                    )
+                                    message = "تم تسجيل المصروف وترحيل القيد المحاسبي."
+                                    amount = ""
+                                    description = ""
+                                    reload()
+                                } catch (e: Exception) {
+                                    message = e.message ?: "تعذر تسجيل المصروف."
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(if (busy) "جارٍ التسجيل..." else "حفظ وترحيل المصروف")
+                    }
+                    message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                }
+            }
+        }
+        item {
+            Text("سجل المصروفات", style = MaterialTheme.typography.titleLarge)
+        }
+        items(expenses, key = { it.id }) { expense ->
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(expense.description, style = MaterialTheme.typography.titleMedium)
+                    Text(expense.expense_number ?: expense.id.take(8))
+                    Text(money(expense.amount) + " · " + expense.expense_date)
+                    Text(if (expense.payment_method == "cash") "نقداً" else "تحويل بنكي")
+                }
+            }
+        }
+        if (expenses.isEmpty()) item { Text("لا توجد مصروفات مسجلة.") }
+    }
+}
+
+private fun Double?.isNullOrNaNOrNonPositive(): Boolean =
+    this == null || this.isNaN() || this <= 0.0
