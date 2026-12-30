@@ -131,7 +131,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
     LaunchedEffect(Unit) {
         try {
             products.addAll(
-                SupabaseProvider.client.from("products").select()
+                SupabaseProvider.client.from("staff_products").select()
                     .decodeList<OpProduct>().filter { it.is_active }
             )
             customers.addAll(
@@ -353,7 +353,7 @@ fun InventoryAdjustmentForm() {
 
     LaunchedEffect(Unit) {
         try {
-            products.addAll(SupabaseProvider.client.from("products").select()
+            products.addAll(SupabaseProvider.client.from("staff_products").select()
                 .decodeList<OpProduct>().filter { it.is_active })
             warehouses.addAll(SupabaseProvider.client.from("warehouses").select()
                 .decodeList<OpWarehouse>().filter { it.is_active })
@@ -455,7 +455,7 @@ fun PurchaseManagementScreen() {
         warehouses.clear()
         suppliers.clear()
         products.addAll(
-            SupabaseProvider.client.from("products").select()
+            SupabaseProvider.client.from("staff_products").select()
                 .decodeList<OpProduct>().filter { it.is_active }
         )
         warehouses.addAll(
