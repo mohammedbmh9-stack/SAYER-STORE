@@ -51,15 +51,49 @@ fun Application.module() {
    get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
    get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
    get("/api/v1/products"){call.respond(Database.listProducts())}
+   post("/api/v1/products"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
+    val r=call.receive<ProductRequest>()
+    if(r.sku.isBlank()||r.name.isBlank()||r.salePrice<0||r.costPrice<0||r.minStock<0){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من رمز الصنف واسمه وأسعاره وكميته الدنيا."));return@post}
+    call.respond(HttpStatusCode.Created,Database.createProduct(r))
+   }
    get("/api/v1/categories"){call.respond(Database.listCategories())}
+   post("/api/v1/categories"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الأقسام."));return@post}
+    val r=call.receive<CategoryRequest>()
+    if(r.code.isBlank()||r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("رمز القسم واسمه مطلوبان."));return@post}
+    call.respond(HttpStatusCode.Created,Database.createCategory(r))
+   }
    get("/api/v1/warehouses"){call.respond(Database.listWarehouses())}
    get("/api/v1/customers"){call.respond(Database.listCustomers())}
+   post("/api/v1/customers"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة العملاء."));return@post}
+    val r=call.receive<CustomerRequest>()
+    if(r.fullName.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم العميل مطلوب."));return@post}
+    call.respond(HttpStatusCode.Created,Database.createCustomer(r))
+   }
+   get("/api/v1/inventory/stock"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المخزون."));return@get}
+    call.respond(Database.listStock())
+   }
+   post("/api/v1/inventory/adjustments"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسوية المخزون."));return@post}
+    val principal=call.principal<JWTPrincipal>()!!
+    val r=call.receive<StockAdjustmentRequest>()
+    if(r.idempotencyKey.length<16||r.quantityDelta==0.0||r.notes.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("مفتاح العملية والكمية والسبب مطلوبة."));return@post}
+    call.respond(Database.adjustStock(principal.payload.subject,r))
+   }
   }
  }
 }
+private fun ApplicationCall.hasRole(vararg roles:String):Boolean=principal<JWTPrincipal>()?.payload?.getClaim("role")?.asString() in roles
 private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create().withIssuer(issuer).withSubject(id).withClaim("role",role).withIssuedAt(Date()).withExpiresAt(Date(System.currentTimeMillis()+8*60*60*1000)).sign(Algorithm.HMAC256(secret))
 @Serializable data class ApiMessage(val message:String)
 @Serializable data class SetupOwnerRequest(val fullName:String,val email:String,val password:String,val bootstrapToken:String)
 @Serializable data class LoginRequest(val email:String,val password:String)
 @Serializable data class OwnerResponse(val id:String,val fullName:String,val role:String,val token:String)
 @Serializable data class LoginResponse(val id:String,val fullName:String,val role:String,val token:String)
+@Serializable data class ProductRequest(val sku:String,val barcode:String?=null,val name:String,val categoryId:String?=null,val description:String?=null,val costPrice:Double,val salePrice:Double,val discountPrice:Double?=null,val unitName:String="قطعة",val minStock:Double=0.0,val trackStock:Boolean=true)
+@Serializable data class CategoryRequest(val code:String,val name:String,val description:String?=null,val parentId:String?=null)
+@Serializable data class CustomerRequest(val fullName:String,val phone:String?=null,val email:String?=null,val notes:String?=null)
+@Serializable data class StockAdjustmentRequest(val warehouseId:String,val productId:String,val quantityDelta:Double,val notes:String,val idempotencyKey:String)
