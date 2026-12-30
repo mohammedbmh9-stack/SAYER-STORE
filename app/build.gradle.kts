@@ -74,6 +74,8 @@ dependencies {
     implementation(libs.androidx.datastore.preferences)
 
     implementation(libs.supabase.auth)
+    implementation(libs.supabase.postgrest)
+    implementation(libs.supabase.functions)
     implementation(libs.ktor.client.android)
 
     debugImplementation(libs.androidx.compose.ui.tooling)
