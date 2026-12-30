@@ -20,7 +20,7 @@ fun localSetting(name: String, publicDefault: String): String =
 
 android {
     namespace = "com.sayerstore.app"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.sayerstore.app"
