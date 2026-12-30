@@ -28,6 +28,13 @@ object Database {
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id) values (?::uuid,'SYSTEM_OWNER_PROVISIONED','app_users',?::uuid)").use{p->p.setString(1,id);p.setString(2,id);p.executeUpdate()}
   LocalUser(id,name,"SUPER_ADMIN",hash,true)
  }
+ fun identityRequired():Boolean=read{c->c.createStatement().use{s->s.executeQuery("select setup_completed from store_settings where id=1").use{r->r.next();!r.getBoolean(1)}}}
+ fun saveIdentity(actor:String,r:StoreIdentityRequest)=tx{c->
+  c.prepareStatement("update store_settings set store_name=?,description=?,phone=?,address=?,city=?,primary_color=?,secondary_color=?,accent_color=?,setup_completed=true,updated_at=now() where id=1").use{p->
+   p.setString(1,r.storeName.trim());p.setString(2,r.description);p.setString(3,r.phone);p.setString(4,r.address);p.setString(5,r.city);p.setString(6,r.primaryColor.uppercase());p.setString(7,r.secondaryColor.uppercase());p.setString(8,r.accentColor.uppercase());check(p.executeUpdate()==1){"لم يتم العثور على إعدادات المتجر."}
+  }
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,details) values(?::uuid,'STORE_IDENTITY_UPDATED','store_settings',jsonb_build_object('storeName',?))").use{p->p.setString(1,actor);p.setString(2,r.storeName.trim());p.executeUpdate()}
+ }
  fun findUser(email:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where email=?").use{p->p.setString(1,email);p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
  fun dashboardSummary(): DashboardSummary {
   return read { connection ->
