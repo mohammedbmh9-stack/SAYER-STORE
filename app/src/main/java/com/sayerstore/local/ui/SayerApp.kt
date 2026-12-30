@@ -139,7 +139,24 @@ private enum class Section(val title:String) {
  LaunchedEffect(Unit){try{val r=api.request("GET","/api/v1/dashboard/summary",authenticated=true);if(r.ok)onSummary(r.body)else error=r.body.optString("message","تعذر جلب البيانات.")}catch(e:Exception){error=e.message?:"تعذر الاتصال."}}
  Scaffold(
   topBar={Surface(shadowElevation=4.dp,color=MaterialTheme.colorScheme.surface){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("SAYER STORE",fontWeight=FontWeight.ExtraBold,fontSize=19.sp);Text(name,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}Text("شبكة المتجر",color=MaterialTheme.colorScheme.secondary);TextButton(onClick=onLogout){Text("خروج")}}}},
-  bottomBar={NavigationBar{listOf(Section.HOME,Section.PRODUCTS,Section.ORDERS,Section.INVENTORY,Section.SETTINGS).forEach{item->NavigationBarItem(selected=section==item,onClick={onSection(item)},icon={Text(when(item){Section.HOME->"⌂";Section.PRODUCTS->"▦";Section.ORDERS->"▤";Section.INVENTORY->"◫";else->"⚙"})},label={Text(item.title,maxLines=1)})}}}
+  bottomBar={
+   NavigationBar {
+    listOf(Section.HOME,Section.PRODUCTS,Section.ORDERS,Section.INVENTORY,Section.SETTINGS).forEach { item ->
+     NavigationBarItem(
+      selected = section == item,
+      onClick = { onSection(item) },
+      icon = { androidx.compose.material3.Text(when(item) {
+       Section.HOME -> "⌂"
+       Section.PRODUCTS -> "▦"
+       Section.ORDERS -> "▤"
+       Section.INVENTORY -> "◫"
+       else -> "⚙"
+      }) },
+      label = { androidx.compose.material3.Text(item.title, maxLines = 1) }
+     )
+    }
+   }
+  }
  ){padding->
   Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(16.dp),verticalArrangement=Arrangement.spacedBy(13.dp)){
    when(section){
