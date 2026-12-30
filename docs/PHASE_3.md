@@ -16,6 +16,7 @@
 - إضافة دالة PostgreSQL ذرية لاستبدال صلاحيات الدور، متاحة لـ `service_role` فقط، مع حماية دور المالك.
 
 ### Version control and deployment
+- تمت مطابقة مصدر الوظيفة في GitHub مع النسخة المنشورة؛ الإصدار 5 نشط و`verify_jwt = true`.
 - حفظ مصدر Edge Function في `supabase/functions/employee-admin/index.ts` داخل GitHub.
 - حفظ إعداد `verify_jwt = true` في `supabase/config.toml`.
 - النسخة المنشورة حالياً من Edge Function هي الإصدار 5.
@@ -49,9 +50,13 @@
 - ينشئ `public.replace_role_permissions(text,text[])` كدالة SECURITY INVOKER.
 - التنفيذ محصور في `service_role`، ولا يمكن استدعاؤها مباشرة من anon أو authenticated.
 
+## فحص قاعدة البيانات
+- بعد تشديد الصلاحيات، اكتملت فحوص Supabase الأمنية والأداء والصحة دون تحذيرات من نوع warning في آخر فحص.
+- تحقق استعلام الصلاحيات من أن `anon` لا يملك صلاحيات على جداول الإدارة الخمسة، وأن `authenticated` لا يستطيع تعديل حالة الحساب أو الدور أو الكتابة في سجلات الموظفين.
+
 ## فحص البناء الآلي
 - أُضيف GitHub Actions workflow في `.github/workflows/android-ci.yml` لتشغيل `:app:assembleDebug` ورفع APK كـ artifact عند نجاح البناء.
-- بدأ تشغيل CI رقم 1، لكنه ظل في حالة `queued` أثناء آخر تحقق؛ لذلك لا يوجد حتى الآن نجاح بناء مؤكد ولا APK جاهز للتنزيل.
+- أُطلقت عدة تشغيلات CI، وآخر تشغيل كان رقم 12 وما زال `queued` عند آخر تحقق؛ لا يوجد نجاح بناء مؤكد ولا APK جاهز للتنزيل.
 
 ## ما لم يتم إثباته بعد
 - لم يُختبر إرسال دعوة حقيقية؛ يعتمد نجاح البريد على إعداد SMTP وقوالب الدعوات وروابط إعادة التوجيه في Supabase Auth.
