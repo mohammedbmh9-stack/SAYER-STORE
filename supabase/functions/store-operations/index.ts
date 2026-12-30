@@ -97,9 +97,17 @@ Deno.serve(async (request: Request) => {
     if (!staffRoles.includes(profile.role_code)) {
       return reply(403, { error: "employee_catalog_forbidden" });
     }
+    // Sales staff need selling details, but must never receive purchase cost.
+    // This mirrors the app's seesCost(role) rule and keeps privileged fields out
+    // of the HTTP response rather than merely hiding them in the UI.
+    const canSeeCost = ["owner", "manager", "accountant", "warehouse_keeper"]
+      .includes(profile.role_code);
+    const productColumns = canSeeCost
+      ? "id, sku, barcode, name, description, category_id, unit_name, cost_price, sale_price, min_stock, track_stock, is_active"
+      : "id, sku, barcode, name, description, category_id, unit_name, sale_price, min_stock, track_stock, is_active";
     const { data, error } = await admin
       .from("products")
-      .select("id, sku, barcode, name, description, category_id, unit_name, cost_price, sale_price, min_stock, track_stock, is_active")
+      .select(productColumns)
       .order("name", { ascending: true });
     if (error) {
       console.error("staff catalog read failed", error.code, error.message);
