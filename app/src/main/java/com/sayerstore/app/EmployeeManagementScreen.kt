@@ -101,8 +101,10 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
             val profiles = SupabaseProvider.client.from("profiles").select().decodeList<StaffProfile>()
             val currentUserId = SupabaseProvider.client.auth.currentUserOrNull()?.id
             val currentProfile = profiles.firstOrNull { it.id == currentUserId }
-            adminAccess = currentProfile?.role_code in listOf("owner", "manager") && currentProfile.is_active
-            ownerAccess = currentProfile?.role_code == "owner" && currentProfile.is_active
+            adminAccess = currentProfile != null && currentProfile.is_active &&
+                currentProfile.role_code in listOf("owner", "manager")
+            ownerAccess = currentProfile != null && currentProfile.is_active &&
+                currentProfile.role_code == "owner"
             if (!adminAccess) {
                 staff.clear()
                 rolePermissions.clear()
