@@ -303,7 +303,7 @@ private fun DashboardScreen(
     var saleCount by remember { mutableStateOf("—") }
     LaunchedEffect(Unit) {
         runCatching {
-            productCount = SupabaseProvider.client.from("products").select()
+            productCount = SupabaseProvider.client.from("staff_products").select()
                 .decodeList<HomeProduct>().size.toString()
         }
         runCatching {
@@ -419,7 +419,7 @@ private fun ProductsScreen(role: String) {
     suspend fun reload() {
         loading = true
         try {
-            val rows = SupabaseProvider.client.from("products").select().decodeList<HomeProduct>()
+            val rows = SupabaseProvider.client.from("staff_products").select().decodeList<HomeProduct>()
             val categoryRows = SupabaseProvider.client.from("categories").select().decodeList<HomeCategory>()
             categories.clear()
             categories.addAll(categoryRows.filter { it.is_active }.sortedBy { it.name })
@@ -603,7 +603,7 @@ private fun StockScreen(role: String) {
     LaunchedEffect(Unit) {
         try {
             stock.addAll(SupabaseProvider.client.from("warehouse_stock").select().decodeList<HomeStock>())
-            products.addAll(SupabaseProvider.client.from("products").select().decodeList<HomeProduct>())
+            products.addAll(SupabaseProvider.client.from("staff_products").select().decodeList<HomeProduct>())
         } catch (e: Exception) {
             message = e.message ?: "تعذر تحميل المخزون."
         } finally { loading = false }
