@@ -27,6 +27,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import io.github.jan.supabase.auth.auth
+import io.github.jan.supabase.functions.functions
+import io.github.jan.supabase.functions.invoke
 import io.github.jan.supabase.postgrest.from
 import io.github.jan.supabase.postgrest.result.decodeList
 import kotlinx.coroutines.launch
