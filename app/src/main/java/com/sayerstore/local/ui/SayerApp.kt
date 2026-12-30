@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sayerstore.local.data.LocalApi
 import com.sayerstore.local.data.ServerSettings
+import com.sayerstore.local.data.StoreCache
 import com.sayerstore.local.ui.ProductsWorkspace
 import com.sayerstore.local.ui.CategoriesWorkspace
 import com.sayerstore.local.ui.CustomersWorkspace
@@ -199,18 +200,30 @@ private fun StoreHome(
     onLogout: () -> Unit
 ) {
     var loadError by remember { mutableStateOf("") }
+    val context = LocalContext.current
+    val cache = remember(context) { StoreCache(context) }
 
     LaunchedEffect(Unit) {
+        val cached = runCatching { cache.read("dashboard.summary") }.getOrNull()
+        if (cached != null) {
+            runCatching { JSONObject(cached.payloadJson) }
+                .onSuccess { onSummary(it) }
+        }
         try {
             val response = api.request("GET", "/api/v1/dashboard/summary", authenticated = true)
             if (response.ok) {
                 onSummary(response.body)
+                runCatching { cache.save("dashboard.summary", response.body.toString()) }
                 loadError = ""
             } else {
-                loadError = response.body.optString("message", "تعذر جلب ملخص المتجر.")
+                loadError = if (cached != null)
+                    "تعذر تحديث البيانات؛ تُعرض آخر نسخة محفوظة على هذا الجهاز."
+                else response.body.optString("message", "تعذر جلب ملخص المتجر.")
             }
         } catch (error: Exception) {
-            loadError = error.message ?: "تعذر الاتصال بالخادم."
+            loadError = if (cached != null)
+                "الخادم غير متصل؛ تُعرض آخر نسخة محفوظة على هذا الجهاز."
+            else error.message ?: "تعذر الاتصال بالخادم."
         }
     }
 
