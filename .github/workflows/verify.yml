@@ -39,7 +39,7 @@ jobs:
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Compile Ktor server
-        run: gradle --no-daemon :server:build -x test
+        run: gradle --no-daemon :server:build
 
       - name: Upload debug APK
         uses: actions/upload-artifact@v4
