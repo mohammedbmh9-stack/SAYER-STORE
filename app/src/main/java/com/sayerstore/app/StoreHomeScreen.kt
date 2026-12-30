@@ -456,7 +456,6 @@ private fun ProductsScreen(role: String) {
             categories.addAll(categoryRows.filter { it.is_active }.sortedBy { it.name })
             products.clear()
             products.addAll(rows.sortedBy { it.name.lowercase() })
-            message = null
         } catch (e: Exception) {
             message = e.message ?: "تعذر تحميل المنتجات."
         } finally { loading = false }
@@ -501,8 +500,12 @@ private fun ProductsScreen(role: String) {
                     Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
                         scope.launch {
                             busy = true
+                            message = null
                             try {
                                 require(name.isNotBlank()) { "اكتب اسم المنتج." }
+                                val submittedName = name.trim()
+                                val submittedSku = sku.trim().takeIf { it.isNotBlank() }
+                                val submittedCategoryId = selectedCategory?.id
                                 val sale = salePrice.toDoubleOrNull() ?: 0.0
                                 val cost = costPrice.toDoubleOrNull() ?: 0.0
                                 val minimum = minStock.toDoubleOrNull() ?: 0.0
@@ -512,10 +515,10 @@ private fun ProductsScreen(role: String) {
                                 val targetId = editingProductId
                                 if (targetId == null) {
                                     SupabaseProvider.client.from("products").insert(buildJsonObject {
-                                        put("name", name.trim())
-                                        if (sku.isNotBlank()) put("sku", sku.trim()) else put("sku", JsonNull)
-                                        if (selectedCategory == null) put("category_id", JsonNull)
-                                        else put("category_id", selectedCategory!!.id)
+                                        put("name", submittedName)
+                                        if (submittedSku == null) put("sku", JsonNull) else put("sku", submittedSku)
+                                        if (submittedCategoryId == null) put("category_id", JsonNull)
+                                        else put("category_id", submittedCategoryId)
                                         put("unit_name", "قطعة")
                                         put("sale_price", sale)
                                         put("cost_price", cost)
@@ -523,12 +526,11 @@ private fun ProductsScreen(role: String) {
                                         put("track_stock", true)
                                         put("is_active", true)
                                     })
-                                    message = "تم حفظ المنتج."
                                 } else {
                                     SupabaseProvider.client.from("products").update({
-                                        set("name", name.trim())
-                                        set("sku", sku.trim().takeIf { it.isNotBlank() })
-                                        set("category_id", selectedCategory?.id)
+                                        set("name", submittedName)
+                                        set("sku", submittedSku)
+                                        set("category_id", submittedCategoryId)
                                         set("sale_price", sale)
                                         set("cost_price", cost)
                                         set("min_stock", minimum)
@@ -536,12 +538,23 @@ private fun ProductsScreen(role: String) {
                                     }) {
                                         eq("id", targetId)
                                     }
-                                    message = "تم تحديث المنتج."
                                 }
                                 name = ""; sku = ""; salePrice = ""; costPrice = ""; minStock = "0"
                                 editingProductId = null
                                 selectedCategory = null
                                 reload()
+                                if (targetId != null) {
+                                    val saved = products.firstOrNull { it.id == targetId }
+                                        ?: throw IllegalStateException("تعذر العثور على المنتج بعد التحديث.")
+                                    if (saved.name != submittedName || saved.sku != submittedSku ||
+                                        saved.category_id != submittedCategoryId ||
+                                        saved.sale_price != sale || saved.cost_price != cost ||
+                                        saved.min_stock != minimum) {
+                                        throw IllegalStateException("لم تتطابق بيانات المنتج المحفوظة مع التعديلات.")
+                                    }
+                                }
+                                message = if (targetId == null) "تم حفظ المنتج والتحقق منه."
+                                    else "تم تحديث المنتج والتحقق من حفظه."
                             } catch (e: Exception) {
                                 message = e.message ?: "تعذر حفظ المنتج."
                             } finally { busy = false }
