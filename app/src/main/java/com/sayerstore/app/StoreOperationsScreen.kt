@@ -138,6 +138,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
         try {
@@ -308,11 +309,22 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                     message = null
                     try {
                         val paidValue = paid.toDoubleOrNull() ?: 0.0
+                        val fingerprint = buildString {
+                            append("sale|").append(warehouse!!.id).append('|')
+                            append(selectedCustomer?.id.orEmpty()).append('|')
+                            append(paidValue).append('|').append(paymentMethod)
+                            basket.forEach { line ->
+                                append('|').append(line.product.id).append(':')
+                                append(line.quantity).append(':').append(line.unitPrice)
+                            }
+                        }
+                        val request = resolveIdempotencyRequest(fingerprint, pendingRequest)
+                        pendingRequest = request
                         SupabaseProvider.client.functions.invoke(
                             function = "store-operations",
                             body = buildJsonObject {
                                 put("action", "create_sale")
-                                put("idempotency_key", java.util.UUID.randomUUID().toString())
+                                put("idempotency_key", request.second)
                                 put("warehouse_id", warehouse!!.id)
                                 if (selectedCustomer == null) put("customer_id", JsonNull)
                                 else put("customer_id", selectedCustomer!!.id)
@@ -332,6 +344,7 @@ fun NewSaleForm(onCompleted: () -> Unit) {
                                 })
                             }
                         )
+                        pendingRequest = null
                         message = "تم تسجيل الفاتورة وتحديث المخزون مركزياً."
                         basket.clear()
                         paid = "0"
@@ -360,6 +373,7 @@ fun InventoryAdjustmentForm() {
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     LaunchedEffect(Unit) {
         try {
@@ -396,17 +410,21 @@ fun InventoryAdjustmentForm() {
                     message = null
                     try {
                         val quantityDelta = delta.toDouble()
+                        val fingerprint = "inventory|${warehouse!!.id}|${product!!.id}|${quantityDelta}|${notes.trim()}"
+                        val request = resolveIdempotencyRequest(fingerprint, pendingRequest)
+                        pendingRequest = request
                         SupabaseProvider.client.functions.invoke(
                             function = "store-operations",
                             body = buildJsonObject {
                                 put("action", "adjust_inventory")
-                                put("idempotency_key", java.util.UUID.randomUUID().toString())
+                                put("idempotency_key", request.second)
                                 put("warehouse_id", warehouse!!.id)
                                 put("product_id", product!!.id)
                                 put("quantity_delta", quantityDelta)
                                 put("notes", notes.trim())
                             }
                         )
+                        pendingRequest = null
                         message = "تم حفظ التسوية وتسجيل حركة المخزون."
                         delta = ""
                         notes = ""
@@ -458,6 +476,7 @@ fun PurchaseManagementScreen() {
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     suspend fun reload() {
         products.clear()
@@ -655,11 +674,22 @@ fun PurchaseManagementScreen() {
                                 busy = true
                                 try {
                                     val paidValue = paid.toDoubleOrNull() ?: 0.0
+                                    val fingerprint = buildString {
+                                        append("purchase|").append(supplier!!.id).append('|')
+                                        append(warehouse!!.id).append('|').append(paidValue)
+                                        append('|').append(method)
+                                        basket.forEach { line ->
+                                            append('|').append(line.product.id).append(':')
+                                            append(line.quantity).append(':').append(line.unitCost)
+                                        }
+                                    }
+                                    val request = resolveIdempotencyRequest(fingerprint, pendingRequest)
+                                    pendingRequest = request
                                     SupabaseProvider.client.functions.invoke(
                                         function = "store-operations",
                                         body = buildJsonObject {
                                             put("action", "receive_purchase")
-                                            put("idempotency_key", java.util.UUID.randomUUID().toString())
+                                            put("idempotency_key", request.second)
                                             put("supplier_id", supplier!!.id)
                                             put("warehouse_id", warehouse!!.id)
                                             put("discount_amount", 0)
@@ -678,6 +708,7 @@ fun PurchaseManagementScreen() {
                                             })
                                         }
                                     )
+                                    pendingRequest = null
                                     message = "تم استلام المشتريات وتحديث المخزون مركزياً."
                                     basket.clear()
                                     quantity = "1"
@@ -745,6 +776,7 @@ fun ExpensesScreen() {
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var pendingRequest by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     suspend fun reload() {
         val accountRows = SupabaseProvider.client.from("accounts")
@@ -843,11 +875,14 @@ fun ExpensesScreen() {
                                 try {
                                     val value = amount.toDouble()
                                     java.time.LocalDate.parse(expenseDate)
+                                    val fingerprint = "expense|${selectedAccount!!.id}|${cashAccount!!.id}|${value}|${description.trim()}|${expenseDate}|${paymentMethod}"
+                                    val request = resolveIdempotencyRequest(fingerprint, pendingRequest)
+                                    pendingRequest = request
                                     SupabaseProvider.client.functions.invoke(
                                         function = "store-operations",
                                         body = buildJsonObject {
                                             put("action", "create_expense")
-                                            put("idempotency_key", java.util.UUID.randomUUID().toString())
+                                            put("idempotency_key", request.second)
                                             put("expense_account_id", selectedAccount!!.id)
                                             put("cash_account_id", cashAccount!!.id)
                                             put("amount", value)
@@ -856,6 +891,7 @@ fun ExpensesScreen() {
                                             put("payment_method", paymentMethod)
                                         }
                                     )
+                                    pendingRequest = null
                                     message = "تم تسجيل المصروف وترحيل القيد المحاسبي."
                                     amount = ""
                                     description = ""
@@ -890,6 +926,14 @@ fun ExpensesScreen() {
         if (expenses.isEmpty()) item { Text("لا توجد مصروفات مسجلة.") }
     }
 }
+
+private fun resolveIdempotencyRequest(
+    fingerprint: String,
+    pending: Pair<String, String>?
+): Pair<String, String> =
+    pending?.takeIf { it.first == fingerprint }
+        ?: (fingerprint to java.util.UUID.randomUUID().toString())
+
 
 private fun Double?.isNullOrNaNOrNonPositive(): Boolean =
     this == null || this.isNaN() || this <= 0.0
