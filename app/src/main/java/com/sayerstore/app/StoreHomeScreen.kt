@@ -909,7 +909,6 @@ private fun StoreSettingsScreen() {
     var settings by remember { mutableStateOf<HomeStoreSettings?>(null) }
     var storeName by remember { mutableStateOf("") }
     var timezone by remember { mutableStateOf("Asia/Aden") }
-    var locale by remember { mutableStateOf("ar") }
     var loading by remember { mutableStateOf(true) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -923,7 +922,6 @@ private fun StoreSettingsScreen() {
         settings = row
         storeName = row.store_name
         timezone = row.timezone
-        locale = row.locale
     }
 
     LaunchedEffect(Unit) {
@@ -972,20 +970,10 @@ private fun StoreSettingsScreen() {
                     singleLine = true,
                     enabled = !saving
                 )
-                Text("لغة المتجر", style = MaterialTheme.typography.labelLarge)
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (locale == "ar") {
-                        Button(onClick = { }, enabled = false) { Text("العربية") }
-                        OutlinedButton(onClick = { locale = "en"; savedMessage = null }, enabled = !saving) {
-                            Text("English")
-                        }
-                    } else {
-                        OutlinedButton(onClick = { locale = "ar"; savedMessage = null }, enabled = !saving) {
-                            Text("العربية")
-                        }
-                        Button(onClick = { }, enabled = false) { Text("English") }
-                    }
-                }
+                Text("لغة واجهة هذه النسخة: العربية (RTL)",
+                    style = MaterialTheme.typography.labelLarge)
+                Text("لن يظهر خيار تبديل اللغة حتى تكتمل ترجمة جميع الشاشات؛ لا نعرض اختياراً لا يغيّر الواجهة فعلياً.",
+                    style = MaterialTheme.typography.bodySmall)
             }
         }
 
@@ -1003,7 +991,6 @@ private fun StoreSettingsScreen() {
             onClick = {
                 val normalizedName = storeName.trim()
                 val normalizedTimezone = timezone.trim()
-                val normalizedLocale = locale.trim()
                 if (normalizedName.length !in 2..120) {
                     error = "اسم المتجر يجب أن يكون بين حرفين و120 حرفاً."
                     return@Button
@@ -1014,10 +1001,6 @@ private fun StoreSettingsScreen() {
                     error = "أدخل منطقة زمنية معروفة مثل Asia/Aden."
                     return@Button
                 }
-                if (normalizedLocale !in setOf("ar", "en")) {
-                    error = "اللغة المحددة غير مدعومة."
-                    return@Button
-                }
                 scope.launch {
                     saving = true
                     error = null
@@ -1026,7 +1009,6 @@ private fun StoreSettingsScreen() {
                         SupabaseProvider.client.from("store_settings").update({
                             set("store_name", normalizedName)
                             set("timezone", normalizedTimezone)
-                            set("locale", normalizedLocale)
                         }) {
                             eq("id", 1)
                         }
@@ -1036,14 +1018,12 @@ private fun StoreSettingsScreen() {
                             .select().decodeList<HomeStoreSettings>().firstOrNull()
                             ?: throw IllegalStateException("تعذر التحقق من حفظ الإعدادات.")
                         if (persisted.store_name != normalizedName ||
-                            persisted.timezone != normalizedTimezone ||
-                            persisted.locale != normalizedLocale) {
+                            persisted.timezone != normalizedTimezone) {
                             throw IllegalStateException("لم تتطابق الإعدادات المحفوظة مع القيم المطلوبة.")
                         }
                         settings = persisted
                         storeName = persisted.store_name
                         timezone = persisted.timezone
-                        locale = persisted.locale
                         savedMessage = "تم حفظ إعدادات المتجر والتحقق منها بنجاح."
                     } catch (e: Exception) {
                         error = e.message ?: "تعذر حفظ الإعدادات. تحقق من صلاحيات الحساب والاتصال."
