@@ -332,12 +332,14 @@ object Database {
   val expenseNumber="EXP-"+expenseDate.toString().replace("-","")+"-"+expenseId.take(8).uppercase()
   val journalId=java.util.UUID.randomUUID().toString()
   val journalNumber="JE-EXP-"+expenseId.take(12).uppercase()
-  c.prepareStatement("insert into expenses(id,expense_number,account_id,amount,description,expense_date,created_by,journal_entry_id) values(?::uuid,?,?::uuid,?,?,?,?::uuid,?::uuid)").use{p->
-   p.setString(1,expenseId);p.setString(2,expenseNumber);p.setString(3,expenseAccount.first);p.setBigDecimal(4,amount);p.setString(5,r.description.trim());p.setObject(6,expenseDate);p.setString(7,actor);p.setString(8,journalId);p.executeUpdate()
+  c.prepareStatement("insert into expenses(id,expense_number,account_id,amount,description,expense_date,created_by) values(?::uuid,?,?::uuid,?,?,?,?::uuid)").use{p->
+   p.setString(1,expenseId);p.setString(2,expenseNumber);p.setString(3,expenseAccount.first);p.setBigDecimal(4,amount);p.setString(5,r.description.trim());p.setObject(6,expenseDate);p.setString(7,actor);p.executeUpdate()
   }
   c.prepareStatement("insert into journal_entries(id,entry_number,entry_date,description,source_type,source_id,status,created_by,posted_at) values(?::uuid,?,?,?,'EXPENSE',?::uuid,'POSTED',?::uuid,now())").use{p->
    p.setString(1,journalId);p.setString(2,journalNumber);p.setObject(3,expenseDate);p.setString(4,"مصروف "+r.description.trim());p.setString(5,expenseId);p.setString(6,actor);p.executeUpdate()
   }
+  c.prepareStatement("update expenses set journal_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,journalId);p.setString(2,expenseId);p.executeUpdate()}
+
   c.prepareStatement("insert into journal_lines(entry_id,account_id,description,debit,credit) values(?::uuid,?::uuid,?,?,0),(?::uuid,?::uuid,?,0,?)").use{p->
    p.setString(1,journalId);p.setString(2,expenseAccount.first);p.setString(3,r.description.trim());p.setBigDecimal(4,amount)
    p.setString(5,journalId);p.setString(6,cashAccount);p.setString(7,"سداد "+r.description.trim());p.setBigDecimal(8,amount);p.executeUpdate()
