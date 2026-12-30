@@ -1,0 +1,6 @@
+# Local Android and machine-specific configuration
+/local.properties
+/.idea/
+.gradle/
+**/build/
+*.iml
