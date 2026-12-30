@@ -31,7 +31,7 @@ import org.json.JSONObject
 
 private enum class Stage { CONNECT, SETUP, IDENTITY, LOGIN, HOME }
 private enum class Section(val title:String) {
- HOME("الرئيسية"), PRODUCTS("المنتجات"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
+ HOME("الرئيسية"), PRODUCTS("المنتجات"), SALES("المبيعات"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
  CUSTOMERS("العملاء"), ORDERS("الطلبات"), PAYMENTS("المدفوعات"), ACCOUNTING("المحاسبة"),
  REPORTS("التقارير"), STAFF("الموظفون"), SETTINGS("إعدادات المتجر")
 }
@@ -193,7 +193,7 @@ private enum class Section(val title:String) {
   topBar={Surface(shadowElevation=4.dp,color=MaterialTheme.colorScheme.surface){Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically){Column(Modifier.weight(1f)){Text("SAYER STORE",fontWeight=FontWeight.ExtraBold,fontSize=19.sp);Text(name,color=MaterialTheme.colorScheme.onSurfaceVariant,fontSize=12.sp)}Text("شبكة المتجر",color=MaterialTheme.colorScheme.secondary);TextButton(onClick=onLogout){Text("خروج")}}}},
   bottomBar={
    NavigationBar {
-    listOf(Section.HOME,Section.PRODUCTS,Section.ORDERS,Section.INVENTORY,Section.SETTINGS).forEach { item ->
+    listOf(Section.HOME,Section.PRODUCTS,Section.SALES,Section.INVENTORY,Section.SETTINGS).forEach { item ->
      NavigationBarItem(
       selected = section == item,
       onClick = { onSection(item) },
@@ -220,6 +220,7 @@ private enum class Section(val title:String) {
      Section.entries.filter{it!=Section.HOME&&it!=Section.SETTINGS}.forEach{item->ElevatedCard(onClick={onSection(item)},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)){Row(Modifier.padding(17.dp),verticalAlignment=Alignment.CenterVertically){Text(item.title,fontWeight=FontWeight.SemiBold,modifier=Modifier.weight(1f));Text("فتح",color=MaterialTheme.colorScheme.primary)}}}
     }
     Section.SETTINGS->{Text("إعدادات المتجر",fontSize=24.sp,fontWeight=FontWeight.Bold);Text("إعدادات الخادم والهوية البصرية وملف المتجر ستظهر بعد اكتمال واجهات إعداد المتجر.")}
+    Section.SALES->SalesWorkspace(api)
     Section.PRODUCTS->ProductsWorkspace(api)
     Section.CATEGORIES->CategoriesWorkspace(api)
     Section.CUSTOMERS->CustomersWorkspace(api)
