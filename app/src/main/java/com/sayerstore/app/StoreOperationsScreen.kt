@@ -362,8 +362,7 @@ fun InventoryAdjustmentForm() {
 
     LaunchedEffect(Unit) {
         try {
-            products.addAll(SupabaseProvider.client.from("staff_products").select()
-                .decodeList<OpProduct>().filter { it.is_active })
+            products.addAll(loadOpProducts().filter { it.is_active })
             warehouses.addAll(SupabaseProvider.client.from("warehouses").select()
                 .decodeList<OpWarehouse>().filter { it.is_active })
             product = products.firstOrNull()
@@ -464,8 +463,7 @@ fun PurchaseManagementScreen() {
         warehouses.clear()
         suppliers.clear()
         products.addAll(
-            SupabaseProvider.client.from("staff_products").select()
-                .decodeList<OpProduct>().filter { it.is_active }
+            loadOpProducts().filter { it.is_active }
         )
         warehouses.addAll(
             SupabaseProvider.client.from("warehouses").select()
