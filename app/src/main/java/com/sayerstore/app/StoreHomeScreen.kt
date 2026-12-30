@@ -514,7 +514,8 @@ private fun ProductsScreen(role: String) {
                                     SupabaseProvider.client.from("products").insert(buildJsonObject {
                                         put("name", name.trim())
                                         if (sku.isNotBlank()) put("sku", sku.trim()) else put("sku", JsonNull)
-                                        put("category_id", selectedCategory?.id ?: JsonNull)
+                                        if (selectedCategory == null) put("category_id", JsonNull)
+                                        else put("category_id", selectedCategory!!.id)
                                         put("unit_name", "قطعة")
                                         put("sale_price", sale)
                                         put("cost_price", cost)
