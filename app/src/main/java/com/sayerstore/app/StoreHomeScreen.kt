@@ -97,7 +97,8 @@ private enum class HomeTab(val title: String, val icon: String) {
     PRODUCTS("المنتجات", "▦"),
     STOCK("المخزون", "▤"),
     SALES("المبيعات", "د."),
-    CUSTOMERS("العملاء", "♙")
+    CUSTOMERS("العملاء", "♙"),
+    PURCHASES("المشتريات", "⇧")
 }
 
 @Composable
@@ -156,10 +157,11 @@ fun StoreApplication(onLogout: () -> Unit) {
     }
 
     val isAdmin = current.role_code == "owner" || current.role_code == "manager"
+    val canManagePurchases = current.role_code in listOf("owner", "manager", "accountant", "warehouse_keeper")
     Scaffold(
         bottomBar = {
             NavigationBar {
-                HomeTab.values().forEach { tab ->
+                HomeTab.values().filter { it != HomeTab.PURCHASES || canManagePurchases }.forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
@@ -194,13 +196,16 @@ fun StoreApplication(onLogout: () -> Unit) {
                     onStock = { selectedTab = HomeTab.STOCK },
                     onSales = { selectedTab = HomeTab.SALES },
                     onCustomers = { selectedTab = HomeTab.CUSTOMERS },
+                    onPurchases = { selectedTab = HomeTab.PURCHASES },
                     onEmployees = { showEmployees = true },
-                    canManageEmployees = isAdmin
+                    canManageEmployees = isAdmin,
+                    canManagePurchases = canManagePurchases
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
-                HomeTab.STOCK -> StockScreen()
+                HomeTab.STOCK -> StockScreen(role = current.role_code)
                 HomeTab.SALES -> SalesScreen()
                 HomeTab.CUSTOMERS -> CustomersScreen()
+                HomeTab.PURCHASES -> PurchaseManagementScreen()
             }
         }
     }
@@ -213,8 +218,10 @@ private fun DashboardScreen(
     onStock: () -> Unit,
     onSales: () -> Unit,
     onCustomers: () -> Unit,
+    onPurchases: () -> Unit,
     onEmployees: () -> Unit,
-    canManageEmployees: Boolean
+    canManageEmployees: Boolean,
+    canManagePurchases: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -258,6 +265,11 @@ private fun DashboardScreen(
                 }
                 Button(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
                     Text("إدارة العملاء")
+                }
+                if (canManagePurchases) {
+                    Button(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
+                        Text("المشتريات والموردون")
+                    }
                 }
                 if (canManageEmployees) {
                     OutlinedButton(onClick = onEmployees, modifier = Modifier.fillMaxWidth()) {
@@ -461,7 +473,7 @@ private fun CustomersScreen() {
 }
 
 @Composable
-private fun StockScreen() {
+private fun StockScreen(role: String) {
     val stock = remember { mutableStateListOf<HomeStock>() }
     val products = remember { mutableStateListOf<HomeProduct>() }
     var loading by remember { mutableStateOf(true) }
@@ -487,6 +499,9 @@ private fun StockScreen() {
                 Text("الكميات المعروضة من قاعدة البيانات المركزية.")
                 Spacer(Modifier.height(8.dp))
             }
+            if (role in listOf("owner", "manager", "warehouse_keeper")) {
+                item { InventoryAdjustmentForm() }
+            }
             items(stock, key = { it.warehouse_id + "-" + it.product_id }) { row ->
                 Card(Modifier.fillMaxWidth()) {
                     Row(Modifier.fillMaxWidth().padding(12.dp),
@@ -511,7 +526,15 @@ private fun StockScreen() {
 private fun SalesScreen() {
     val sales = remember { mutableStateListOf<HomeSale>() }
     var loading by remember { mutableStateOf(true) }
+    var creatingSale by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    if (creatingSale) {
+        Column(Modifier.fillMaxSize().padding(16.dp)) {
+            OutlinedButton(onClick = { creatingSale = false }) { Text("العودة إلى سجل المبيعات") }
+            NewSaleForm(onCompleted = { creatingSale = false })
+        }
+        return
+    }
     LaunchedEffect(Unit) {
         try {
             sales.addAll(SupabaseProvider.client.from("sales").select().decodeList<HomeSale>())
@@ -528,7 +551,10 @@ private fun SalesScreen() {
             item {
                 Text("سجل المبيعات", style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
-                Text("عرض الفواتير المسجلة؛ إنشاء الفاتورة ينتظر معاملة خادمية ذرية.")
+                Text("الفواتير المسجلة من النظام المركزي.")
+                Button(onClick = { creatingSale = true }, modifier = Modifier.fillMaxWidth()) {
+                    Text("إنشاء فاتورة بيع")
+                }
                 Spacer(Modifier.height(8.dp))
             }
             items(sales, key = { it.id }) { sale ->
