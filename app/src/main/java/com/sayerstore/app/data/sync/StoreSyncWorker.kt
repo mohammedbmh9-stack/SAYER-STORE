@@ -14,6 +14,11 @@ import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
 import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.util.concurrent.TimeUnit
 
 class StoreSyncWorker(
@@ -31,18 +36,19 @@ class StoreSyncWorker(
 
         for (operation in pending) {
             try {
-                val payload = Json.parseToJsonElement(operation.payloadJson)
-                when (operation.resource) {
-                    "products", "customers" -> {
-                        require(operation.action == "insert") { "Unsupported queued table action." }
-                        client.from(operation.resource).insert(payload)
-                    }
-                    "store-operations" -> {
-                        require(operation.action == "store-operations") { "Invalid function route." }
-                        client.functions.invoke(function = operation.action, body = payload)
-                    }
-                    else -> error("Unsupported queued resource.")
+                val original = Json.parseToJsonElement(operation.payloadJson).jsonObject
+                val payload = buildJsonObject {
+                    original.forEach { (key, value) -> put(key, value) }
+                    put("idempotency_key", operation.idempotencyKey)
                 }
+                val operationName = payload["action"]?.jsonPrimitive?.contentOrNull
+                require(operation.resource == "store-operations" && operation.action == "store-operations") {
+                    "Only store-operations requests may be synchronized."
+                }
+                require(operationName in setOf("create_sale", "adjust_inventory", "receive_purchase", "create_expense")) {
+                    "Unsupported queued business operation."
+                }
+                client.functions.invoke(function = "store-operations", body = payload)
                 dao.delete(operation.id)
             } catch (error: Exception) {
                 dao.markFailed(operation.id, error.message?.take(500) ?: "Sync failed")
