@@ -50,6 +50,7 @@ private enum class AccessType(val title: String) {
 private data class LoginProfile(
     val id: String,
     val full_name: String? = null,
+    val phone: String? = null,
     val role_code: String,
     val is_active: Boolean
 )
@@ -142,7 +143,7 @@ private fun AuthenticationGate() {
             fontWeight = FontWeight.SemiBold
         )
 
-        if (creatingAccount && accessType != AccessType.STAFF) {
+        if (creatingAccount && accessType == AccessType.CUSTOMER) {
             OutlinedTextField(
                 value = fullName, onValueChange = { fullName = it },
                 modifier = Modifier.fillMaxWidth(), label = { Text("الاسم الكامل") }, singleLine = true
@@ -183,7 +184,7 @@ private fun AuthenticationGate() {
                         require(password.length >= 8) { "كلمة المرور يجب ألا تقل عن 8 أحرف." }
                         val client = SupabaseProvider.client
                         if (creatingAccount) {
-                            require(accessType != AccessType.STAFF) { "إنشاء حساب الموظف يتم بدعوة من إدارة المتجر." }
+                            require(accessType == AccessType.CUSTOMER) { "إنشاء حساب العميل متاح من بوابة العملاء فقط." }
                             require(fullName.trim().length >= 2) { "أدخل الاسم الكامل." }
                             client.auth.signUpWith(Email) {
                                 this.email = email
@@ -192,21 +193,14 @@ private fun AuthenticationGate() {
                             }
                             val sessionAvailable = client.auth.currentUserOrNull() != null
                             if (sessionAvailable) {
-                                if (accessType == AccessType.OWNER) {
-                                    client.postgrest.rpc("claim_first_store_owner", buildJsonObject {
-                                        put("p_full_name", fullName.trim())
-                                    })
-                                    showMessage("تم إنشاء حساب مالك المتجر. مرحباً بك.")
-                                } else {
-                                    client.postgrest.rpc("register_customer_account", buildJsonObject {
-                                        put("p_full_name", fullName.trim())
-                                        put("p_phone", phone.trim())
-                                    })
-                                    showMessage("تم إنشاء حساب العميل بنجاح.")
-                                }
+                                client.postgrest.rpc("register_customer_account", buildJsonObject {
+                                    put("p_full_name", fullName.trim())
+                                    put("p_phone", phone.trim())
+                                })
+                                showMessage("تم إنشاء حساب العميل بنجاح.")
                                 signedIn = true
                             } else {
-                                showMessage("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتفعيل الحساب، ثم ارجع وسجّل الدخول.")
+                                showMessage("تم إنشاء الحساب. تحقق من بريدك الإلكتروني لتفعيل الحساب، ثم ارجع وسجّل الدخول. سيكتمل ربط حساب العميل بعد تسجيل الدخول.")
                                 creatingAccount = false
                             }
                         } else {
@@ -236,10 +230,14 @@ private fun AuthenticationGate() {
                                 )) { "هذا الحساب ليس حساب موظف. استخدم بوابة المالك أو المدير إذا كان حسابك إدارياً." }
                                 AccessType.CUSTOMER -> {
                                     if (profile.role_code == "pending") {
-                                        require(fullName.trim().length >= 2) { "أدخل اسمك لإكمال تسجيل حساب العميل." }
+                                        val customerName = (profile.full_name ?: fullName).trim()
+                                        require(customerName.length >= 2) {
+                                            "لم نجد الاسم في ملف الحساب. سجّل إنشاء حساب العميل مرة أخرى أو تواصل مع المتجر."
+                                        }
+                                        val customerPhone = (profile.phone ?: phone).trim()
                                         client.postgrest.rpc("register_customer_account", buildJsonObject {
-                                            put("p_full_name", fullName.trim())
-                                            put("p_phone", phone.trim())
+                                            put("p_full_name", customerName)
+                                            put("p_phone", customerPhone)
                                         })
                                     } else {
                                         require(profile.role_code == "customer") { "هذا الحساب ليس حساب عميل." }
@@ -266,7 +264,7 @@ private fun AuthenticationGate() {
             else Text(if (creatingAccount) "إنشاء الحساب" else "تسجيل الدخول")
         }
 
-        if (accessType != AccessType.STAFF) {
+        if (accessType == AccessType.CUSTOMER) {
             TextButton(
                 enabled = !busy,
                 onClick = {
