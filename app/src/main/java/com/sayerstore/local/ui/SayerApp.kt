@@ -77,14 +77,14 @@ private enum class Section(val title:String) {
     }
     Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
      launchRequest{
-      val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("identifier",email).put("password",password).put("bootstrapToken",bootstrap))
+      val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("email",email).put("password",password).put("bootstrapToken",bootstrap))
       require(response.ok){response.body.optString("message","فشل تأسيس الحساب الأول.")}
       settings.saveToken(response.body.getString("token"));displayName=fullName;identityRequired=true;stage=Stage.IDENTITY
      }
     }
     Stage.LOGIN->LoginScreen(email,{email=it},password,{password=it},busy,message){
      launchRequest{
-      val response=api.request("POST","/api/v1/auth/login",JSONObject().put("email",email).put("password",password))
+      val response=api.request("POST","/api/v1/auth/login",JSONObject().put("identifier",email).put("password",password))
       require(response.ok){response.body.optString("message","بيانات الدخول غير صحيحة.")}
       settings.saveToken(response.body.getString("token"));displayName=response.body.optString("fullName",email);stage=if(identityRequired)Stage.IDENTITY else Stage.HOME
      }
