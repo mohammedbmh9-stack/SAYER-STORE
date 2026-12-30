@@ -54,3 +54,9 @@
 
 ## قاعدة العمل
 لا تسجل العملية على أنها مكتملة قبل نجاح الخادم. في حالة انقطاع الاتصال، لا تعِد إرسال عملية مالية عمياء؛ تحقق من نتيجتها أولاً لتجنب التكرار.
+
+## SAYER STORE access modes
+
+The Android app uses the configured Supabase Cloud project automatically; end users do not enter a server URL. The entry screen separates owner/manager, staff, and customer authentication, and provides read-only guest catalog browsing. New store-owner registration is protected by a database transaction that only succeeds when no owner profile exists. Customer registration creates a customer-linked profile through a restricted database function. Staff accounts are created by store management through the employee invitation flow.
+
+The customer and guest catalog reads the restricted `public_catalog` view, which exposes only customer-facing product fields and uses invoker permissions plus row-level security. Never place a Supabase service-role key in the Android application.
