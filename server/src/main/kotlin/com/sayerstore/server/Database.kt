@@ -3,6 +3,7 @@ import com.zaxxer.hikari.HikariConfig
 import com.zaxxer.hikari.HikariDataSource
 import java.sql.Connection
 
+data class ProductSaleData(val id:String,val sku:String,val name:String,val salePrice:java.math.BigDecimal,val costPrice:java.math.BigDecimal,val trackStock:Boolean)
 data class LocalUser(val id:String,val fullName:String,val role:String,val passwordHash:String,val active:Boolean)
 @kotlinx.serialization.Serializable data class DashboardSummary(val products:Long,val orders:Long,val customers:Long,val warehouses:Long)
 @kotlinx.serialization.Serializable data class ProductDto(val id:String,val sku:String,val name:String,val salePrice:String,val costPrice:String,val active:Boolean)
@@ -49,6 +50,82 @@ object Database {
    DashboardSummary(count("products"),count("orders"),count("customers"),count("warehouses"))
   }
  }
+ fun createSale(actor:String,r:SaleRequest):SaleResult=tx{c->
+  c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
+  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
+   p.setString(1,r.idempotencyKey)
+   p.executeQuery().use{q->if(q.next()){
+    check(q.getString(1)==actor&&q.getString(2)=="POS_SALE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    return@tx SaleResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),true)
+   }}
+  }
+  check(r.paymentMethod in setOf("cash","bank_transfer","card","other")){"طريقة الدفع غير مدعومة."}
+  c.prepareStatement("select 1 from warehouses where id=?::uuid and is_active").use{p->p.setString(1,r.warehouseId);p.executeQuery().use{q->check(q.next()){"المخزن غير موجود أو غير نشط."}}}
+  if(r.customerId!=null){
+   c.prepareStatement("select 1 from customers where id=?::uuid and is_active").use{p->p.setString(1,r.customerId);p.executeQuery().use{q->check(q.next()){"العميل غير موجود أو موقوف."}}}
+  }
+  val merged=r.items.groupBy{it.productId}.toSortedMap().mapValues{(_,lines)->lines.fold(java.math.BigDecimal.ZERO){sum,line->sum.add(java.math.BigDecimal.valueOf(line.quantity))}}
+  val orderId=java.util.UUID.randomUUID().toString()
+  val orderNumber="POS-"+java.time.LocalDate.now().toString().replace("-","")+"-"+orderId.take(8).uppercase()
+  var subtotal=java.math.BigDecimal.ZERO
+  val products=mutableListOf<Pair<ProductSaleData,java.math.BigDecimal>>()
+  for((productId,quantity) in merged){
+   check(quantity.signum()>0){"كمية الصنف غير صحيحة."}
+   val product=c.prepareStatement("select id::text,sku,name,sale_price,cost_price,track_stock from products where id=?::uuid and is_active for share").use{p->
+    p.setString(1,productId)
+    p.executeQuery().use{q->check(q.next()){"أحد المنتجات غير موجود أو موقوف."};ProductSaleData(q.getString(1),q.getString(2),q.getString(3),q.getBigDecimal(4),q.getBigDecimal(5),q.getBoolean(6))}
+   }
+   subtotal=subtotal.add(product.salePrice.multiply(quantity))
+   products.add(product to quantity)
+  }
+  val total=subtotal.setScale(2,java.math.RoundingMode.HALF_UP)
+  val paid=java.math.BigDecimal.valueOf(r.paidAmount).setScale(2,java.math.RoundingMode.HALF_UP)
+  check(paid<=total){"المبلغ المدفوع أكبر من قيمة الفاتورة."}
+  if(paid<total)check(!r.customerId.isNullOrBlank()){"يلزم تحديد العميل عند البيع الآجل."}
+  c.prepareStatement("insert into orders(id,order_number,customer_id,status,payment_status,currency,subtotal,discount_amount,shipping_amount,total_amount,paid_amount,created_by) values(?::uuid,?,?::uuid,'COMPLETED',?,'YER',?,0,0,?,?,?::uuid)").use{p->
+   p.setString(1,orderId);p.setString(2,orderNumber);p.setString(3,r.customerId)
+   p.setString(4,if(paid==total)"PAID" else if(paid.signum()>0)"PARTIAL" else "UNPAID")
+   p.setBigDecimal(5,total);p.setBigDecimal(6,total);p.setBigDecimal(7,paid);p.setString(8,actor);p.executeUpdate()
+  }
+  for((product,quantity) in products){
+   val lineTotal=product.salePrice.multiply(quantity).setScale(2,java.math.RoundingMode.HALF_UP)
+   c.prepareStatement("insert into order_items(order_id,product_id,product_name_snapshot,sku_snapshot,quantity,unit_price,unit_cost_snapshot,discount_amount,line_total) values(?::uuid,?::uuid,?,?,?,?,?,0,?)").use{p->
+    p.setString(1,orderId);p.setString(2,product.id);p.setString(3,product.name);p.setString(4,product.sku)
+    p.setBigDecimal(5,quantity);p.setBigDecimal(6,product.salePrice);p.setBigDecimal(7,product.costPrice);p.setBigDecimal(8,lineTotal);p.executeUpdate()
+   }
+   if(product.trackStock){
+    c.prepareStatement("insert into warehouse_stock(warehouse_id,product_id,quantity,reserved_quantity) values(?::uuid,?::uuid,0,0) on conflict do nothing").use{p->p.setString(1,r.warehouseId);p.setString(2,product.id);p.executeUpdate()}
+    val balance=c.prepareStatement("select quantity,reserved_quantity from warehouse_stock where warehouse_id=?::uuid and product_id=?::uuid for update").use{p->
+     p.setString(1,r.warehouseId);p.setString(2,product.id)
+     p.executeQuery().use{q->check(q.next()){"رصيد المخزون غير متاح."};q.getBigDecimal(1) to q.getBigDecimal(2)}
+    }
+    val available=balance.first.subtract(balance.second)
+    check(available>=quantity){"المخزون غير كافٍ للصنف "+product.name+"."}
+    val after=balance.first.subtract(quantity)
+    c.prepareStatement("update warehouse_stock set quantity=?,updated_at=now() where warehouse_id=?::uuid and product_id=?::uuid").use{p->
+     p.setBigDecimal(1,after);p.setString(2,r.warehouseId);p.setString(3,product.id);p.executeUpdate()
+    }
+    c.prepareStatement("insert into stock_movements(warehouse_id,product_id,movement_type,quantity_delta,quantity_before,quantity_after,reference_type,reference_id,idempotency_key,notes,created_by) values(?::uuid,?::uuid,'SALE',?,?,?,'ORDER',?::uuid,?,?,?::uuid)").use{p->
+     p.setString(1,r.warehouseId);p.setString(2,product.id);p.setBigDecimal(3,quantity.negate());p.setBigDecimal(4,balance.first);p.setBigDecimal(5,after)
+     p.setString(6,orderId);p.setString(7,r.idempotencyKey+":"+product.id);p.setString(8,"POS "+orderNumber);p.setString(9,actor);p.executeUpdate()
+    }
+   }
+  }
+  if(paid.signum()>0){
+   c.prepareStatement("insert into payments(payment_number,order_id,customer_id,payment_method,amount,status,reviewed_by,reviewed_at) values(?,?,?::uuid,?,?,'APPROVED',?::uuid,now())").use{p->
+    p.setString(1,"RCPT-"+orderId.take(10).uppercase());p.setString(2,orderId);p.setString(3,r.customerId);p.setString(4,r.paymentMethod);p.setBigDecimal(5,paid);p.setString(6,actor);p.executeUpdate()
+   }
+  }
+  val result=SaleResult(orderId,orderNumber,total.toPlainString(),paid.toPlainString(),"COMPLETED")
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED'))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()
+  }
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'POS_SALE_CREATED','orders',?::uuid,jsonb_build_object('orderNumber',?,'total',?,'paid',?))").use{p->
+   p.setString(1,actor);p.setString(2,orderId);p.setString(3,orderNumber);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()
+  }
+  result
+ }
+ fun listSales(): List<SaleListDto> =read{c->c.createStatement().use{s->s.executeQuery("select o.id::text,o.order_number,c.full_name,o.total_amount::text,o.paid_amount::text,o.status,o.payment_status,o.created_at::text from orders o left join customers c on c.id=o.customer_id order by o.created_at desc limit 300").use{q->buildList{while(q.next())add(SaleListDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8)))}}}}
  fun listProducts():List<ProductDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,sku,name,sale_price,cost_price,is_active from products order by name limit 500").use{r->buildList{while(r.next())add(ProductDto(r.getString(1),r.getString(2),r.getString(3),r.getBigDecimal(4).toPlainString(),r.getBigDecimal(5).toPlainString(),r.getBoolean(6)))}}}}
  fun createProduct(r:ProductRequest):ProductDto=tx{c->
   val id=c.prepareStatement("insert into products(sku,barcode,name,category_id,description,cost_price,sale_price,discount_price,unit_name,min_stock,track_stock) values(?,?,?,?::uuid,?,?,?,?,?,?,?) returning id::text").use{p->p.setString(1,r.sku.trim());p.setString(2,r.barcode);p.setString(3,r.name.trim());p.setString(4,r.categoryId);p.setString(5,r.description);p.setBigDecimal(6,java.math.BigDecimal.valueOf(r.costPrice));p.setBigDecimal(7,java.math.BigDecimal.valueOf(r.salePrice));p.setBigDecimal(8,r.discountPrice?.let{java.math.BigDecimal.valueOf(it)});p.setString(9,r.unitName);p.setBigDecimal(10,java.math.BigDecimal.valueOf(r.minStock));p.setBoolean(11,r.trackStock);p.executeQuery().use{it.next();it.getString(1)}}

@@ -62,6 +62,20 @@ fun Application.module() {
    get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
    get("/api/v1/dashboard/summary"){call.respond(Database.dashboardSummary())}
    get("/api/v1/products"){call.respond(mapOf("items" to Database.listProducts()))}
+   get("/api/v1/sales"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES","ACCOUNTANT")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المبيعات."));return@get}
+    call.respond(mapOf("items" to Database.listSales()))
+   }
+   post("/api/v1/sales"){
+    if(!call.hasRole("SUPER_ADMIN","ADMIN","SALES")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل البيع."));return@post}
+    val principal=call.principal<JWTPrincipal>()!!
+    val request=call.receive<SaleRequest>()
+    if(request.items.isEmpty()||request.items.size>100||request.idempotencyKey.length<16||request.items.any{it.quantity<=0}||request.paidAmount<0){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والمبلغ المدفوع ومفتاح العملية."));return@post
+    }
+    call.respond(Database.createSale(principal.payload.subject,request))
+   }
+
    post("/api/v1/products"){
     if(!call.hasRole("SUPER_ADMIN","ADMIN","WAREHOUSE")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
     val r=call.receive<ProductRequest>()
@@ -108,4 +122,8 @@ private fun token(id:String,role:String,secret:String,issuer:String)=JWT.create(
 @Serializable data class CategoryRequest(val code:String,val name:String,val description:String?=null,val parentId:String?=null)
 @Serializable data class CustomerRequest(val fullName:String,val phone:String?=null,val email:String?=null,val notes:String?=null)
 @Serializable data class StockAdjustmentRequest(val warehouseId:String,val productId:String,val quantityDelta:Double,val notes:String,val idempotencyKey:String)
+@Serializable data class SaleLineRequest(val productId:String,val quantity:Double)
+@Serializable data class SaleRequest(val warehouseId:String,val customerId:String?=null,val paidAmount:Double,val paymentMethod:String="cash",val items:List<SaleLineRequest>,val idempotencyKey:String)
+@Serializable data class SaleResult(val orderId:String,val orderNumber:String,val totalAmount:String,val paidAmount:String,val status:String,val replayed:Boolean=false)
+@Serializable data class SaleListDto(val id:String,val orderNumber:String,val customerName:String?,val totalAmount:String,val paidAmount:String,val status:String,val paymentStatus:String,val createdAt:String)
 @Serializable data class StoreIdentityRequest(val storeName:String,val description:String?=null,val phone:String?=null,val address:String?=null,val city:String?=null,val primaryColor:String,val secondaryColor:String,val accentColor:String)
