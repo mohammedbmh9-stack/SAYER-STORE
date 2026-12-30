@@ -22,3 +22,6 @@
 - لا يتم استيراد أو نسخ بيانات التطبيق القديم.
 - المشروع القديم Expo/React Native مرجع منفصل فقط.
 - لم يتم اعتماد APK قبل تنفيذ بناء واختبارات Android فعلية.
+
+## Backend status
+Supabase Cloud foundation is documented in [docs/PHASE_2.md](docs/PHASE_2.md). Database migrations are tracked under [supabase/migrations](supabase/migrations). The schema is foundational; authentication onboarding, Storage bucket setup, transactional RPCs, and Android integration remain pending.
