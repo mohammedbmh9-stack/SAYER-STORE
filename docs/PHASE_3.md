@@ -31,12 +31,14 @@
 - الدور pending لا يمنح صلاحيات تشغيلية.
 
 ## Security hardening follow-up
-- Tightened `profiles` table privileges: `anon` has no table privileges; `authenticated` has SELECT plus column-level UPDATE only on `full_name` and `phone`. Role, active status, ID and timestamps cannot be modified by an ordinary authenticated client. Administrative updates remain server-side through the Edge Function.
-- Verified the database grants after applying the migration.
+- Tightened control-table privileges: `anon` has no access to profiles, employees, permissions, role_permissions or audit_logs. Authenticated clients can read only through RLS; profile self-service updates are limited to `full_name` and `phone`. Employees, role assignments, permissions and audit records are read-only to Android clients; mutations use the authenticated Edge Function.
+- Verified database grants: anon has no access to profiles; authenticated cannot update `role_code` or `is_active`, but can update `full_name` and `phone`. Other employee administration tables are read-only from the app.
 - Corrected the Android permissions editor so permission checkboxes actually update the selected permission list and are editable only by the owner.
 - Fixed Kotlin string interpolation in the employee list and retained the SDK's `currentUserOrNull()` session lookup.
 
-## Migration
+## Migrations
+- `20261230160849_harden_profile_column_permissions`
+- `20261230160939_restrict_employee_admin_table_privileges`
 - `20261230160148_phase_3_secure_role_permission_management`
 - ينشئ `public.replace_role_permissions(text,text[])` كدالة SECURITY INVOKER.
 - التنفيذ محصور في `service_role`، ولا يمكن استدعاؤها مباشرة من anon أو authenticated.
