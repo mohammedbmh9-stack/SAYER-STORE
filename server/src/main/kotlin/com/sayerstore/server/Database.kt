@@ -4,7 +4,7 @@ import com.zaxxer.hikari.HikariDataSource
 import java.sql.Connection
 
 data class ProductSaleData(val id:String,val sku:String,val name:String,val salePrice:java.math.BigDecimal,val costPrice:java.math.BigDecimal,val trackStock:Boolean)
-data class LocalUser(val id:String,val fullName:String,val role:String,val passwordHash:String,val active:Boolean)
+@kotlinx.serialization.Serializable data class EmployeeDto(val userId:String,val fullName:String,val email:String,val username:String?,val phone:String?,val role:String,val employeeCode:String,val jobTitle:String?,val active:Boolean)\ndata class EmployeeRequest(val fullName:String,val email:String,val username:String?,val phone:String?,val password:String,val role:String,val employeeCode:String,val jobTitle:String?)\ndata class LocalUser(val id:String,val fullName:String,val role:String,val passwordHash:String,val active:Boolean)
 @kotlinx.serialization.Serializable data class DashboardSummary(val products:Long,val orders:Long,val customers:Long,val warehouses:Long)
 @kotlinx.serialization.Serializable data class ProductDto(val id:String,val sku:String,val name:String,val salePrice:String,val costPrice:String,val active:Boolean)
 @kotlinx.serialization.Serializable data class CategoryDto(val id:String,val code:String,val name:String,val parentId:String?,val active:Boolean)
@@ -20,7 +20,7 @@ object Database {
    connection.autoCommit=false
    try {
     connection.createStatement().use{it.execute("create table if not exists schema_migrations(version varchar(40) primary key, installed_at timestamptz not null default now())")}
-    val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql")
+    val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql","V3__rbac_employees_sessions.sql")
     for(file in migrations){
      val version=file.substringBefore("__")
      val applied=connection.prepareStatement("select 1 from schema_migrations where version=?").use{p->p.setString(1,version);p.executeQuery().use{it.next()}}
@@ -55,7 +55,54 @@ object Database {
   }
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,details) values(?::uuid,'STORE_IDENTITY_UPDATED','store_settings',jsonb_build_object('storeName',?))").use{p->p.setString(1,actor);p.setString(2,r.storeName.trim());p.executeUpdate()}
  }
- fun findUser(email:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where email=?").use{p->p.setString(1,email);p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
+ fun findUser(identifier:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where lower(email)=? or lower(coalesce(username,''))=? limit 1").use{p->p.setString(1,identifier.lowercase());p.setString(2,identifier.lowercase());p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
+ fun createSession(userId:String):String=tx{c->
+  val id=java.util.UUID.randomUUID().toString()
+  c.prepareStatement("insert into user_sessions(id,user_id,expires_at) values(?::uuid,?::uuid,now()+interval '8 hours')").use{p->p.setString(1,id);p.setString(2,userId);p.executeUpdate()}
+  id
+ }
+ fun isSessionActive(sessionId:String):Boolean=runCatching{read{c->c.prepareStatement("select exists(select 1 from user_sessions s join app_users u on u.id=s.user_id where s.id=?::uuid and s.revoked_at is null and s.expires_at>now() and u.is_active)").use{p->p.setString(1,sessionId);p.executeQuery().use{it.next();it.getBoolean(1)}}}}.getOrDefault(false)
+ fun revokeSession(sessionId:String,userId:String){read{c->c.prepareStatement("update user_sessions set revoked_at=now() where id=?::uuid and user_id=?::uuid and revoked_at is null").use{p->p.setString(1,sessionId);p.setString(2,userId);p.executeUpdate()}}}
+ fun hasPermission(userId:String,permission:String):Boolean=read{c->c.prepareStatement("select exists(select 1 from app_users u join role_permissions rp on rp.role_code=u.role_code where u.id=?::uuid and u.is_active and rp.permission_code=?)").use{p->p.setString(1,userId);p.setString(2,permission);p.executeQuery().use{it.next();it.getBoolean(1)}}}
+ fun loginBlocked(identifierHash:String):Boolean=read{c->c.prepareStatement("select coalesce((select locked_until>now() from auth_login_attempts where identifier_hash=?),false)").use{p->p.setString(1,identifierHash);p.executeQuery().use{it.next();it.getBoolean(1)}}}
+ fun recordLoginFailure(identifierHash:String){read{c->c.prepareStatement("""insert into auth_login_attempts(identifier_hash,failed_attempts,window_started_at,locked_until,updated_at)
+ values(?,1,now(),null,now())
+ on conflict(identifier_hash) do update set
+ failed_attempts=case when auth_login_attempts.window_started_at < now()-interval '15 minutes' then 1 else auth_login_attempts.failed_attempts+1 end,
+ window_started_at=case when auth_login_attempts.window_started_at < now()-interval '15 minutes' then now() else auth_login_attempts.window_started_at end,
+ locked_until=case when auth_login_attempts.window_started_at < now()-interval '15 minutes' then null when auth_login_attempts.failed_attempts+1>=5 then now()+interval '15 minutes' else auth_login_attempts.locked_until end,
+ updated_at=now()""").use{p->p.setString(1,identifierHash);p.executeUpdate()}}}
+ fun clearLoginFailures(identifierHash:String){read{c->c.prepareStatement("delete from auth_login_attempts where identifier_hash=?").use{p->p.setString(1,identifierHash);p.executeUpdate()}}}
+ fun listEmployees():List<EmployeeDto>=read{c->c.createStatement().use{s->s.executeQuery("select u.id::text,u.full_name,u.email,u.username,u.phone,u.role_code,e.employee_code,e.job_title,u.is_active from app_users u join employees e on e.user_id=u.id order by u.full_name").use{q->buildList{while(q.next())add(EmployeeDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8),q.getBoolean(9)))}}}}
+ fun createEmployee(actor:String,r:EmployeeRequest,passwordHash:String):EmployeeDto=tx{c->
+  check(r.role in setOf("ADMIN","SALES","WAREHOUSE","ACCOUNTANT","CUSTOMER")){"الدور المطلوب غير مسموح."}
+  val actorRole=c.prepareStatement("select role_code from app_users where id=?::uuid and is_active").use{p->p.setString(1,actor);p.executeQuery().use{q->check(q.next()){"الحساب الإداري غير نشط."};q.getString(1)}}
+  if(r.role=="ADMIN")check(actorRole=="SUPER_ADMIN"){"إنشاء مدير يتطلب صلاحية المالك الرئيسي."}
+  val userId=java.util.UUID.randomUUID().toString()
+  c.prepareStatement("insert into app_users(id,full_name,email,username,phone,password_hash,role_code,is_active) values(?::uuid,?,?,?,?,?,?,true)").use{p->
+   p.setString(1,userId);p.setString(2,r.fullName.trim());p.setString(3,r.email.trim().lowercase());p.setString(4,r.username?.trim()?.lowercase());p.setString(5,r.phone);p.setString(6,passwordHash);p.setString(7,r.role);p.executeUpdate()
+  }
+  c.prepareStatement("insert into employees(user_id,employee_code,phone,job_title,created_by) values(?::uuid,?,?,?,?::uuid)").use{p->p.setString(1,userId);p.setString(2,r.employeeCode.trim());p.setString(3,r.phone);p.setString(4,r.jobTitle);p.setString(5,actor);p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EMPLOYEE_CREATED','app_users',?::uuid,jsonb_build_object('role',?,'employeeCode',?))").use{p->p.setString(1,actor);p.setString(2,userId);p.setString(3,r.role);p.setString(4,r.employeeCode);p.executeUpdate()}
+  EmployeeDto(userId,r.fullName,r.email,r.username,r.phone,r.role,r.employeeCode,r.jobTitle,true)
+ }
+ fun setEmployeeActive(actor:String,userId:String,active:Boolean){tx{c->
+  val targetRole=c.prepareStatement("select role_code from app_users where id=?::uuid for update").use{p->p.setString(1,userId);p.executeQuery().use{q->check(q.next()){"الموظف غير موجود."};q.getString(1)}}
+  check(targetRole!="SUPER_ADMIN"&&actor!=userId){"لا يمكن تعطيل المالك الرئيسي أو حسابك الحالي."}
+  c.prepareStatement("update app_users set is_active=? where id=?::uuid").use{p->p.setBoolean(1,active);p.setString(2,userId);p.executeUpdate()}
+  if(!active)c.prepareStatement("update user_sessions set revoked_at=now() where user_id=?::uuid and revoked_at is null").use{p->p.setString(1,userId);p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,?,'app_users',?::uuid,jsonb_build_object('isActive',?))").use{p->p.setString(1,actor);p.setString(2,if(active)"EMPLOYEE_ACTIVATED" else "EMPLOYEE_DEACTIVATED");p.setString(3,userId);p.setBoolean(4,active);p.executeUpdate()}
+ }}
+ fun setEmployeeRole(actor:String,userId:String,newRole:String){tx{c->
+  check(newRole in setOf("ADMIN","SALES","WAREHOUSE","ACCOUNTANT","CUSTOMER")){"الدور الجديد غير مسموح."}
+  val actorRole=c.prepareStatement("select role_code from app_users where id=?::uuid and is_active").use{p->p.setString(1,actor);p.executeQuery().use{q->check(q.next()){"الحساب الإداري غير نشط."};q.getString(1)}}
+  if(newRole=="ADMIN")check(actorRole=="SUPER_ADMIN"){"تعيين المدير يتطلب المالك الرئيسي."}
+  val targetRole=c.prepareStatement("select role_code from app_users where id=?::uuid for update").use{p->p.setString(1,userId);p.executeQuery().use{q->check(q.next()){"الموظف غير موجود."};q.getString(1)}}
+  check(targetRole!="SUPER_ADMIN"){"لا يمكن تغيير دور المالك الرئيسي."}
+  c.prepareStatement("update app_users set role_code=? where id=?::uuid").use{p->p.setString(1,newRole);p.setString(2,userId);p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EMPLOYEE_ROLE_CHANGED','app_users',?::uuid,jsonb_build_object('role',?))").use{p->p.setString(1,actor);p.setString(2,userId);p.setString(3,newRole);p.executeUpdate()}
+ }}
+
  fun dashboardSummary(): DashboardSummary {
   return read { connection ->
    fun count(table: String): Long {
