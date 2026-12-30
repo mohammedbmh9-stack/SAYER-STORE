@@ -35,6 +35,10 @@
 - ينشئ `public.replace_role_permissions(text,text[])` كدالة SECURITY INVOKER.
 - التنفيذ محصور في `service_role`، ولا يمكن استدعاؤها مباشرة من anon أو authenticated.
 
+## فحص البناء الآلي
+- أُضيف GitHub Actions workflow في `.github/workflows/android-ci.yml` لتشغيل `:app:assembleDebug` ورفع APK كـ artifact عند نجاح البناء.
+- بدأ تشغيل CI رقم 1، لكنه ظل في حالة `queued` أثناء آخر تحقق؛ لذلك لا يوجد حتى الآن نجاح بناء مؤكد ولا APK جاهز للتنزيل.
+
 ## ما لم يتم إثباته بعد
 - لم يُختبر إرسال دعوة حقيقية؛ يعتمد نجاح البريد على إعداد SMTP وقوالب الدعوات وروابط إعادة التوجيه في Supabase Auth.
 - لم يُختبر التنفيذ بحساب مالك ومدير وموظف حقيقيين.
