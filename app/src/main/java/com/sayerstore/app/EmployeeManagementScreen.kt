@@ -92,13 +92,17 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var loading by remember { mutableStateOf(true) }
     var adminAccess by remember { mutableStateOf(false) }
+    var ownerAccess by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         loading = true
         try {
             val profiles = SupabaseProvider.client.from("profiles").select().decodeList<StaffProfile>()
-            adminAccess = profiles.any { it.role_code == "owner" || it.role_code == "manager" }
+            val currentUserId = SupabaseProvider.client.auth.currentUserOrNull()?.id
+            val currentProfile = profiles.firstOrNull { it.id == currentUserId }
+            adminAccess = currentProfile?.role_code in listOf("owner", "manager") && currentProfile.is_active
+            ownerAccess = currentProfile?.role_code == "owner" && currentProfile.is_active
             if (!adminAccess) {
                 staff.clear()
                 rolePermissions.clear()
@@ -161,7 +165,7 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
                 OutlinedTextField(jobTitle, { jobTitle = it }, label = { Text("المسمى الوظيفي") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 OutlinedTextField(employeeNumber, { employeeNumber = it }, label = { Text("الرقم الوظيفي (اختياري)") }, modifier = Modifier.fillMaxWidth(), singleLine = true)
                 Text("الدور الوظيفي")
-                staffRoles.filter { it.first != "owner" }.forEach { (code, label) ->
+                staffRoles.filter { it.first != "owner" && (ownerAccess || it.first != "manager") }.forEach { (code, label) ->
                     OutlinedButton(onClick = { selectedRole = code }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedRole == code) "✓ $label" else label)
                     }
@@ -227,7 +231,7 @@ fun EmployeeManagementScreen(onLogout: () -> Unit) {
                             Text("المسمى: \${row.employee?.job_title ?: "—"}")
                             Text(if (row.profile.is_active) "الحالة: نشط" else "الحالة: موقوف")
                             Text("تغيير الدور")
-                            staffRoles.filter { it.first != "owner" && it.first != row.profile.role_code }.forEach { (nextRole, nextLabel) ->
+                            staffRoles.filter { it.first != "owner" && it.first != row.profile.role_code && (ownerAccess || it.first != "manager") }.forEach { (nextRole, nextLabel) ->
                                 OutlinedButton(
                                     enabled = !busy,
                                     onClick = {
