@@ -29,7 +29,19 @@ object Database {
   LocalUser(id,name,"SUPER_ADMIN",hash,true)
  }
  fun findUser(email:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where email=?").use{p->p.setString(1,email);p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
- fun dashboardSummary():DashboardSummary=read{c->fun count(t:String)=c.createStatement().use{s->s.executeQuery("select count(*) from $t").use{r->r.next();r.getLong(1)}};DashboardSummary(count("products"),count("orders"),count("customers"),count("warehouses"))}
+ fun dashboardSummary(): DashboardSummary {
+  return read { connection ->
+   fun count(table: String): Long {
+    return connection.createStatement().use { statement ->
+     statement.executeQuery("select count(*) from $table").use { result ->
+      result.next()
+      result.getLong(1)
+     }
+    }
+   }
+   DashboardSummary(count("products"),count("orders"),count("customers"),count("warehouses"))
+  }
+ }
  fun listProducts():List<ProductDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,sku,name,sale_price,cost_price,is_active from products order by name limit 500").use{r->buildList{while(r.next())add(ProductDto(r.getString(1),r.getString(2),r.getString(3),r.getBigDecimal(4).toPlainString(),r.getBigDecimal(5).toPlainString(),r.getBoolean(6)))}}}}
  fun createProduct(r:ProductRequest):ProductDto=tx{c->
   val id=c.prepareStatement("insert into products(sku,barcode,name,category_id,description,cost_price,sale_price,discount_price,unit_name,min_stock,track_stock) values(?,?,?,?::uuid,?,?,?,?,?,?,?) returning id::text").use{p->p.setString(1,r.sku.trim());p.setString(2,r.barcode);p.setString(3,r.name.trim());p.setString(4,r.categoryId);p.setString(5,r.description);p.setBigDecimal(6,java.math.BigDecimal.valueOf(r.costPrice));p.setBigDecimal(7,java.math.BigDecimal.valueOf(r.salePrice));p.setBigDecimal(8,r.discountPrice?.let{java.math.BigDecimal.valueOf(it)});p.setString(9,r.unitName);p.setBigDecimal(10,java.math.BigDecimal.valueOf(r.minStock));p.setBoolean(11,r.trackStock);p.executeQuery().use{it.next();it.getString(1)}}
