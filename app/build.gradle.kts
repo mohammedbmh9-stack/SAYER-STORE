@@ -10,13 +10,13 @@ plugins {
 
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
-    if (file.exists()) {
-        file.inputStream().use(::load)
-    }
+    if (file.exists()) file.inputStream().use(::load)
 }
 
-fun localSetting(name: String): String =
-    localProperties.getProperty(name, System.getenv(name).orEmpty())
+fun localSetting(name: String, publicDefault: String): String =
+    localProperties.getProperty(name)?.takeIf { it.isNotBlank() }
+        ?: System.getenv(name)?.takeIf { it.isNotBlank() }
+        ?: publicDefault
 
 android {
     namespace = "com.sayerstore.app"
@@ -30,8 +30,8 @@ android {
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "SUPABASE_URL", "\"\${localSetting("SUPABASE_URL")}\"")
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"\${localSetting("SUPABASE_PUBLISHABLE_KEY")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"\${localSetting("SUPABASE_URL", "https://stpiyeooxqwdsmcvuwyo.supabase.co")}\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"\${localSetting("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_QLEkA5Oq6hudsRzPl6H7RA_yA8EDYNE")}\"")
     }
 
     buildFeatures {
