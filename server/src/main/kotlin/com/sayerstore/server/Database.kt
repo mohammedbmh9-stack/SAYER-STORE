@@ -16,7 +16,26 @@ object Database {
  private lateinit var pool:HikariDataSource
  fun start(url:String,user:String,password:String){
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
-  pool.connection.use{c->val sql=Database::class.java.getResourceAsStream("/db/migration/V1__initial_schema.sql")!!.bufferedReader().use{it.readText()};c.createStatement().use{it.execute(sql)}}
+  pool.connection.use{connection->
+   connection.autoCommit=false
+   try {
+    connection.createStatement().use{it.execute("create table if not exists schema_migrations(version varchar(40) primary key, installed_at timestamptz not null default now())")}
+    val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql")
+    for(file in migrations){
+     val version=file.substringBefore("__")
+     val applied=connection.prepareStatement("select 1 from schema_migrations where version=?").use{p->p.setString(1,version);p.executeQuery().use{it.next()}}
+     if(!applied){
+      val sql=Database::class.java.getResourceAsStream("/db/migration/"+file)!!.bufferedReader().use{it.readText()}
+      connection.createStatement().use{it.execute(sql)}
+      connection.prepareStatement("insert into schema_migrations(version) values(?)").use{p->p.setString(1,version);p.executeUpdate()}
+     }
+    }
+    connection.commit()
+   } catch(error:Throwable) {
+    connection.rollback()
+    throw error
+   } finally {connection.autoCommit=true}
+  }
  }
  private fun <T> read(block:(Connection)->T):T=pool.connection.use(block)
  private fun <T> tx(block:(Connection)->T):T=pool.connection.use{c->c.autoCommit=false;try{val v=block(c);c.commit();v}catch(e:Throwable){c.rollback();throw e}finally{c.autoCommit=true}}
