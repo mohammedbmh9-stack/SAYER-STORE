@@ -94,6 +94,9 @@ private data class HomeCustomer(
     val customer_number: String? = null,
     val full_name: String,
     val phone: String? = null,
+    val email: String? = null,
+    val address: String? = null,
+    val notes: String? = null,
     val opening_balance: Double = 0.0,
     val is_active: Boolean = true
 )
@@ -634,6 +637,10 @@ private fun CustomersScreen() {
     var search by remember { mutableStateOf("") }
     var name by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
+    var email by remember { mutableStateOf("") }
+    var address by remember { mutableStateOf("") }
+    var notes by remember { mutableStateOf("") }
+    var editingCustomerId by remember { mutableStateOf<String?>(null) }
 
     suspend fun reload() {
         loading = true
@@ -641,54 +648,132 @@ private fun CustomersScreen() {
             val rows = SupabaseProvider.client.from("customers").select().decodeList<HomeCustomer>()
             customers.clear()
             customers.addAll(rows.sortedBy { it.full_name.lowercase() })
-            message = null
-        } catch (e: Exception) {
-            message = e.message ?: "تعذر تحميل العملاء."
         } finally { loading = false }
     }
-    LaunchedEffect(Unit) { reload() }
+
+    LaunchedEffect(Unit) {
+        try { reload() }
+        catch (e: Exception) { message = e.message ?: "تعذر تحميل العملاء." }
+    }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp)) {
         OutlinedTextField(search, { search = it }, Modifier.fillMaxWidth(),
             label = { Text("بحث عن عميل") }, singleLine = true)
         Card(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
             Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("إضافة عميل", style = MaterialTheme.typography.titleMedium)
-                OutlinedTextField(name, { name = it }, Modifier.fillMaxWidth(),
-                    label = { Text("اسم العميل") }, singleLine = true)
-                OutlinedTextField(phone, { phone = it }, Modifier.fillMaxWidth(),
-                    label = { Text("رقم الهاتف") }, singleLine = true)
-                Button(enabled = !busy, modifier = Modifier.fillMaxWidth(), onClick = {
+                Text(if (editingCustomerId == null) "إضافة عميل" else "تعديل بيانات العميل",
+                    style = MaterialTheme.typography.titleMedium)
+                OutlinedTextField(name, { name = it; message = null }, Modifier.fillMaxWidth(),
+                    label = { Text("اسم العميل") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(phone, { phone = it; message = null }, Modifier.fillMaxWidth(),
+                    label = { Text("رقم الهاتف") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(email, { email = it; message = null }, Modifier.fillMaxWidth(),
+                    label = { Text("البريد الإلكتروني (اختياري)") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(address, { address = it; message = null }, Modifier.fillMaxWidth(),
+                    label = { Text("العنوان (اختياري)") }, singleLine = true, enabled = !busy)
+                OutlinedTextField(notes, { notes = it; message = null }, Modifier.fillMaxWidth(),
+                    label = { Text("ملاحظات (اختياري)") }, singleLine = true, enabled = !busy)
+                Button(enabled = !busy && name.trim().length >= 2,
+                    modifier = Modifier.fillMaxWidth(), onClick = {
                     scope.launch {
                         busy = true
+                        message = null
+                        val submittedName = name.trim()
+                        val submittedPhone = phone.trim().takeIf { it.isNotBlank() }
+                        val submittedEmail = email.trim().takeIf { it.isNotBlank() }
+                        val submittedAddress = address.trim().takeIf { it.isNotBlank() }
+                        val submittedNotes = notes.trim().takeIf { it.isNotBlank() }
+                        val targetId = editingCustomerId
                         try {
-                            require(name.isNotBlank()) { "اكتب اسم العميل." }
-                            SupabaseProvider.client.from("customers").insert(buildJsonObject {
-                                put("full_name", name.trim())
-                                put("phone", phone.trim())
-                                put("opening_balance", 0)
-                                put("is_active", true)
-                            })
-                            name = ""; phone = ""
-                            message = "تم حفظ العميل."
+                            if (submittedEmail != null) {
+                                require(android.util.Patterns.EMAIL_ADDRESS.matcher(submittedEmail).matches()) {
+                                    "تحقق من صيغة البريد الإلكتروني."
+                                }
+                            }
+                            if (targetId == null) {
+                                SupabaseProvider.client.from("customers").insert(buildJsonObject {
+                                    put("full_name", submittedName)
+                                    put("phone", submittedPhone ?: JsonNull)
+                                    put("email", submittedEmail ?: JsonNull)
+                                    put("address", submittedAddress ?: JsonNull)
+                                    put("notes", submittedNotes ?: JsonNull)
+                                    put("opening_balance", 0)
+                                    put("is_active", true)
+                                })
+                            } else {
+                                SupabaseProvider.client.from("customers").update({
+                                    set("full_name", submittedName)
+                                    set("phone", submittedPhone)
+                                    set("email", submittedEmail)
+                                    set("address", submittedAddress)
+                                    set("notes", submittedNotes)
+                                    set("updated_at", java.time.Instant.now().toString())
+                                }) {
+                                    filter {
+                                        eq("id", targetId)
+                                    }
+                                }
+                            }
                             reload()
+                            if (targetId != null) {
+                                val saved = customers.firstOrNull { it.id == targetId }
+                                    ?: throw IllegalStateException("تعذر العثور على العميل بعد التعديل.")
+                                if (saved.full_name != submittedName || saved.phone != submittedPhone ||
+                                    saved.email != submittedEmail || saved.address != submittedAddress ||
+                                    saved.notes != submittedNotes) {
+                                    throw IllegalStateException("لم تتطابق بيانات العميل المحفوظة مع التعديل.")
+                                }
+                            }
+                            name = ""; phone = ""; email = ""; address = ""; notes = ""
+                            editingCustomerId = null
+                            message = if (targetId == null) "تمت إضافة العميل والتحقق من حفظه."
+                                else "تم تحديث بيانات العميل والتحقق منها."
                         } catch (e: Exception) {
-                            message = e.message ?: "تعذر حفظ العميل."
+                            message = e.message ?: "تعذر حفظ بيانات العميل."
                         } finally { busy = false }
                     }
-                }) { Text(if (busy) "جارٍ الحفظ..." else "حفظ العميل") }
+                }) {
+                    Text(if (busy) "جارٍ الحفظ..." else if (editingCustomerId == null) "حفظ العميل" else "حفظ التعديلات")
+                }
+                if (editingCustomerId != null) {
+                    OutlinedButton(
+                        onClick = {
+                            editingCustomerId = null
+                            name = ""; phone = ""; email = ""; address = ""; notes = ""
+                            message = null
+                        },
+                        modifier = Modifier.fillMaxWidth(), enabled = !busy
+                    ) { Text("إلغاء التعديل") }
+                }
             }
         }
         if (loading) CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
         else LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             items(customers.filter {
-                it.full_name.contains(search, true) || (it.phone ?: "").contains(search, true)
+                it.full_name.contains(search, true) || (it.phone ?: "").contains(search, true) ||
+                    (it.email ?: "").contains(search, true)
             }, key = { it.id }) { customer ->
                 Card(Modifier.fillMaxWidth()) {
-                    Column(Modifier.padding(12.dp)) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         Text(customer.full_name, fontWeight = FontWeight.Bold)
                         Text(customer.phone ?: "لا يوجد رقم هاتف")
+                        customer.email?.let { Text(it) }
+                        customer.address?.let { Text("العنوان: $it") }
+                        customer.notes?.let { Text("ملاحظات: $it") }
                         Text("الرصيد الافتتاحي: " + money(customer.opening_balance))
+                        Text(if (customer.is_active) "نشط" else "متوقف")
+                        OutlinedButton(
+                            onClick = {
+                                editingCustomerId = customer.id
+                                name = customer.full_name
+                                phone = customer.phone.orEmpty()
+                                email = customer.email.orEmpty()
+                                address = customer.address.orEmpty()
+                                notes = customer.notes.orEmpty()
+                                message = null
+                            },
+                            modifier = Modifier.fillMaxWidth(), enabled = !busy
+                        ) { Text("تعديل بيانات العميل") }
                     }
                 }
             }
