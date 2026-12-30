@@ -1009,6 +1009,7 @@ private fun StoreSettingsScreen() {
                         SupabaseProvider.client.from("store_settings").update({
                             set("store_name", normalizedName)
                             set("timezone", normalizedTimezone)
+                            set("updated_at", java.time.Instant.now().toString())
                         }) {
                             eq("id", 1)
                         }
