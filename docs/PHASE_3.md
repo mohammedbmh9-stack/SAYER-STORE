@@ -30,6 +30,12 @@
 - أدوار الموظفين المتاحة: salesperson وwarehouse_keeper وaccountant وmanager. تعيين manager محصور بالمالك.
 - الدور pending لا يمنح صلاحيات تشغيلية.
 
+## Security hardening follow-up
+- Tightened `profiles` table privileges: `anon` has no table privileges; `authenticated` has SELECT plus column-level UPDATE only on `full_name` and `phone`. Role, active status, ID and timestamps cannot be modified by an ordinary authenticated client. Administrative updates remain server-side through the Edge Function.
+- Verified the database grants after applying the migration.
+- Corrected the Android permissions editor so permission checkboxes actually update the selected permission list and are editable only by the owner.
+- Fixed Kotlin string interpolation in the employee list and retained the SDK's `currentUserOrNull()` session lookup.
+
 ## Migration
 - `20261230160148_phase_3_secure_role_permission_management`
 - ينشئ `public.replace_role_permissions(text,text[])` كدالة SECURITY INVOKER.
