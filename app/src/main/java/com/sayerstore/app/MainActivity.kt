@@ -80,12 +80,18 @@ private fun AuthenticationGate() {
     var creatingAccount by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(false) }
+    var guestMode by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
 
     fun showMessage(value: String, isError: Boolean = false) {
         message = value
         messageIsError = isError
+    }
+
+    if (guestMode) {
+        CustomerPortalScreen(onLogout = { guestMode = false }, isGuest = true)
+        return
     }
 
     if (signedIn) {
@@ -270,6 +276,12 @@ private fun AuthenticationGate() {
                 Text(if (creatingAccount) "لدي حساب بالفعل — تسجيل الدخول" else "إنشاء حساب جديد")
             }
         }
+
+        OutlinedButton(
+            enabled = !busy,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { guestMode = true; message = null }
+        ) { Text("تصفح المتجر كضيف") }
 
         TextButton(
             enabled = !busy,
