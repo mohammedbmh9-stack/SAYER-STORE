@@ -25,7 +25,7 @@ import com.sayerstore.local.data.ServerSettings
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private enum class Stage { CONNECT, SETUP, LOGIN, HOME }
+private enum class Stage { CONNECT, SETUP, IDENTITY, LOGIN, HOME }
 private enum class Section(val title:String) {
  HOME("الرئيسية"), PRODUCTS("المنتجات"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
  CUSTOMERS("العملاء"), ORDERS("الطلبات"), PAYMENTS("المدفوعات"), ACCOUNTING("المحاسبة"),
@@ -44,6 +44,14 @@ private enum class Section(val title:String) {
  var password by remember{mutableStateOf("")}
  var bootstrap by remember{mutableStateOf("")}
  var displayName by remember{mutableStateOf("مالك المتجر")}
+ var identityRequired by remember{mutableStateOf(true)}
+ var storeName by remember{mutableStateOf("SAYER STORE")}
+ var storePhone by remember{mutableStateOf("")}
+ var storeAddress by remember{mutableStateOf("")}
+ var storeCity by remember{mutableStateOf("")}
+ var primaryColor by remember{mutableStateOf("#315ED5")}
+ var secondaryColor by remember{mutableStateOf("#0E9E9A")}
+ var accentColor by remember{mutableStateOf("#FF9F43")}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var summary by remember{mutableStateOf(JSONObject())}
@@ -60,21 +68,33 @@ private enum class Section(val title:String) {
       val health=api.request("GET","/api/v1/health")
       require(health.ok){"الخادم غير متاح أو عنوانه غير صحيح."}
       val setup=api.request("GET","/api/v1/setup/status")
-      stage=if(setup.body.optBoolean("setupRequired",true))Stage.SETUP else Stage.LOGIN
+      identityRequired=setup.body.optBoolean("identityRequired",true);stage=if(setup.body.optBoolean("ownerRequired",setup.body.optBoolean("setupRequired",true)))Stage.SETUP else Stage.LOGIN
      }
     }
     Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
      launchRequest{
       val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("email",email).put("password",password).put("bootstrapToken",bootstrap))
       require(response.ok){response.body.optString("message","فشل تأسيس الحساب الأول.")}
-      settings.saveToken(response.body.getString("token"));displayName=fullName;stage=Stage.HOME
+      settings.saveToken(response.body.getString("token"));displayName=fullName;identityRequired=true;stage=Stage.IDENTITY
      }
     }
     Stage.LOGIN->LoginScreen(email,{email=it},password,{password=it},busy,message){
      launchRequest{
       val response=api.request("POST","/api/v1/auth/login",JSONObject().put("email",email).put("password",password))
       require(response.ok){response.body.optString("message","بيانات الدخول غير صحيحة.")}
-      settings.saveToken(response.body.getString("token"));displayName=response.body.optString("fullName",email);stage=Stage.HOME
+      settings.saveToken(response.body.getString("token"));displayName=response.body.optString("fullName",email);stage=if(identityRequired)Stage.IDENTITY else Stage.HOME
+     }
+    }
+    Stage.IDENTITY->IdentityScreen(
+     storeName,{storeName=it},storePhone,{storePhone=it},storeAddress,{storeAddress=it},storeCity,{storeCity=it},
+     primaryColor,{primaryColor=it},secondaryColor,{secondaryColor=it},accentColor,{accentColor=it},busy,message
+    ){
+     launchRequest{
+      val body=JSONObject().put("storeName",storeName).put("phone",storePhone).put("address",storeAddress).put("city",storeCity)
+       .put("primaryColor",primaryColor).put("secondaryColor",secondaryColor).put("accentColor",accentColor)
+      val response=api.request("POST","/api/v1/setup/identity",body,authenticated=true)
+      require(response.ok){response.body.optString("message","لم يتم حفظ هوية المتجر.")}
+      identityRequired=false;stage=Stage.HOME
      }
     }
     Stage.HOME->StoreHome(displayName,section,{section=it},summary,{summary=it},busy,message,api){
@@ -121,6 +141,34 @@ private enum class Section(val title:String) {
   }
  }
 }
+@Composable private fun IdentityScreen(
+ storeName:String,onStoreName:(String)->Unit,phone:String,onPhone:(String)->Unit,address:String,onAddress:(String)->Unit,city:String,onCity:(String)->Unit,
+ primary:String,onPrimary:(String)->Unit,secondary:String,onSecondary:(String)->Unit,accent:String,onAccent:(String)->Unit,
+ busy:Boolean,message:String,onSave:()->Unit
+){
+ Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
+  BrandHeader("اختر هوية متجرك");Spacer(Modifier.height(22.dp))
+  PremiumCard{
+   Text("بيانات المتجر",fontWeight=FontWeight.Bold,fontSize=20.sp)
+   OutlinedTextField(storeName,onStoreName,label={Text("اسم المتجر")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(phone,onPhone,label={Text("رقم الهاتف")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(city,onCity,label={Text("المدينة")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(address,onAddress,label={Text("العنوان")},modifier=Modifier.fillMaxWidth())
+   Divider()
+   Text("ألوان الهوية الثلاثة",fontWeight=FontWeight.Bold,fontSize=18.sp)
+   OutlinedTextField(primary,onPrimary,label={Text("Primary Color — HEX")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(secondary,onSecondary,label={Text("Secondary Color — HEX")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   OutlinedTextField(accent,onAccent,label={Text("Accent Color — HEX")},modifier=Modifier.fillMaxWidth(),singleLine=true)
+   Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){
+    listOf(primary,secondary,accent).forEach{hex->val color=runCatching{Color(android.graphics.Color.parseColor(hex))}.getOrDefault(Color.LightGray);Box(Modifier.weight(1f).height(42.dp).background(color,RoundedCornerShape(12.dp)))}
+   }
+   Text("تُحفظ الهوية على الخادم المركزي لجميع الأجهزة.",color=MaterialTheme.colorScheme.onSurfaceVariant)
+   ErrorText(message)
+   Button(onClick=onSave,enabled=!busy&&storeName.isNotBlank(),modifier=Modifier.fillMaxWidth().height(53.dp),shape=RoundedCornerShape(17.dp)){if(busy)CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp)else Text("حفظ الهوية واعتمادها")}
+  }
+ }
+}
+
 @Composable private fun LoginScreen(email:String,onEmail:(String)->Unit,password:String,onPassword:(String)->Unit,busy:Boolean,message:String,onLogin:()->Unit){
  Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(24.dp),verticalArrangement=Arrangement.Center,horizontalAlignment=Alignment.CenterHorizontally){
   BrandHeader("دخول الموظفين");Spacer(Modifier.height(25.dp))
