@@ -30,8 +30,8 @@ android {
         versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
-        buildConfigField("String", "SUPABASE_URL", "\"\${localSetting("SUPABASE_URL", "https://stpiyeooxqwdsmcvuwyo.supabase.co")}\"")
-        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"\${localSetting("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_QLEkA5Oq6hudsRzPl6H7RA_yA8EDYNE")}\"")
+        buildConfigField("String", "SUPABASE_URL", "\"${localSetting("SUPABASE_URL", "https://stpiyeooxqwdsmcvuwyo.supabase.co")}\"")
+        buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${localSetting("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_QLEkA5Oq6hudsRzPl6H7RA_yA8EDYNE")}\"")
     }
 
     buildFeatures {
