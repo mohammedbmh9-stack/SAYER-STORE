@@ -314,8 +314,8 @@ private fun DashboardScreen(
     var saleCount by remember { mutableStateOf("—") }
     LaunchedEffect(Unit) {
         runCatching {
-            productCount = SupabaseProvider.client.from("staff_products").select()
-                .decodeList<HomeProduct>().size.toString()
+            productCount = SupabaseProvider.client.from("products").select("id")
+                .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
         runCatching {
             customerCount = SupabaseProvider.client.from("customers").select()
@@ -614,7 +614,7 @@ private fun StockScreen(role: String) {
     LaunchedEffect(Unit) {
         try {
             stock.addAll(SupabaseProvider.client.from("warehouse_stock").select().decodeList<HomeStock>())
-            products.addAll(SupabaseProvider.client.from("staff_products").select().decodeList<HomeProduct>())
+            products.addAll(loadHomeProducts())
         } catch (e: Exception) {
             message = e.message ?: "تعذر تحميل المخزون."
         } finally { loading = false }
