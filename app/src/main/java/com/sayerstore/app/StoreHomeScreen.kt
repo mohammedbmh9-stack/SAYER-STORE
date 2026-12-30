@@ -986,8 +986,10 @@ private fun StoreSettingsScreen() {
                     error = "اسم المتجر يجب أن يكون بين حرفين و120 حرفاً."
                     return@Button
                 }
-                if (normalizedTimezone.length !in 3..64 || normalizedTimezone.any { it.isWhitespace() }) {
-                    error = "أدخل منطقة زمنية صحيحة مثل Asia/Aden."
+                val timezoneIsValid = normalizedTimezone.length in 3..64 &&
+                    runCatching { java.time.ZoneId.of(normalizedTimezone) }.isSuccess
+                if (!timezoneIsValid) {
+                    error = "أدخل منطقة زمنية معروفة مثل Asia/Aden."
                     return@Button
                 }
                 if (normalizedLocale !in setOf("ar", "en")) {
