@@ -703,6 +703,12 @@ private fun CustomersScreen() {
                                     put("opening_balance", 0)
                                     put("is_active", true)
                                 })
+                                name = ""; phone = ""; email = ""; address = ""; notes = ""
+                                editingCustomerId = null
+                                message = "تم تسجيل العميل بنجاح."
+                                runCatching { reload() }.onFailure {
+                                    message = "تم حفظ العميل، لكن تعذر تحديث القائمة الآن. أعد فتح الشاشة لتحديثها."
+                                }
                             } else {
                                 SupabaseProvider.client.from("customers").update({
                                     set("full_name", submittedName)
@@ -716,9 +722,7 @@ private fun CustomersScreen() {
                                         eq("id", targetId)
                                     }
                                 }
-                            }
-                            reload()
-                            if (targetId != null) {
+                                reload()
                                 val saved = customers.firstOrNull { it.id == targetId }
                                     ?: throw IllegalStateException("تعذر العثور على العميل بعد التعديل.")
                                 if (saved.full_name != submittedName || saved.phone != submittedPhone ||
@@ -726,11 +730,10 @@ private fun CustomersScreen() {
                                     saved.notes != submittedNotes) {
                                     throw IllegalStateException("لم تتطابق بيانات العميل المحفوظة مع التعديل.")
                                 }
+                                name = ""; phone = ""; email = ""; address = ""; notes = ""
+                                editingCustomerId = null
+                                message = "تم تحديث بيانات العميل والتحقق منها."
                             }
-                            name = ""; phone = ""; email = ""; address = ""; notes = ""
-                            editingCustomerId = null
-                            message = if (targetId == null) "تمت إضافة العميل والتحقق من حفظه."
-                                else "تم تحديث بيانات العميل والتحقق منها."
                         } catch (e: Exception) {
                             message = e.message ?: "تعذر حفظ بيانات العميل."
                         } finally { busy = false }
