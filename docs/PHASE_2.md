@@ -18,14 +18,15 @@
 - حماية السجلات المالية من الكتابة المباشرة إلى حين توفير عمليات RPC ذرية.
 - تفعيل Realtime لثلاثة جداول: products وwarehouse_stock وsales.
 - إضافة فهارس للمفاتيح الخارجية والاستعلامات الأساسية.
-- تسجيل ثلاثة migrations في Supabase، ومصدرها محفوظ هنا.
+- تسجيل أربعة migrations في Supabase، ومصدرها محفوظ هنا.
 
 ## الاختبارات
 - 20/20 جدولاً لديها RLS مفعّل.
-- 42 سياسة RLS بعد المعالجة.
+- 39 سياسة RLS بعد المعالجة.
 - Realtime publication يشمل الجداول الثلاثة المطلوبة.
 - Auth trigger موجود.
 - اختبار الدوال دون جلسة: لا يتم إرجاع دور ولا صلاحيات.
+- صلاحية استدعاء دالة الدور ممنوعة عن anon ومسموحة لـ authenticated فقط.
 - فحوص Supabase الأمنية والأداء والصحة أعادت issues فارغة بعد الإصلاح.
 
 ## ما لم يكتمل بعد
@@ -47,3 +48,4 @@
 - 20261230155357_initial_sayer_store_cloud_schema
 - 20261230155415_harden_rls_and_add_fk_indexes
 - 20261230155512_protect_financial_records_and_employee_visibility
+- 20261230155543_restrict_role_helper_execution
