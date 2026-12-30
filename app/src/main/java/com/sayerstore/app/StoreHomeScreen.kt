@@ -222,6 +222,9 @@ fun StoreApplication(onLogout: () -> Unit) {
     }
 
     val isAdmin = current.role_code == "owner" || current.role_code == "manager"
+    val canManageCustomers = current.role_code in listOf("owner", "manager", "salesperson")
+    val canViewSales = current.role_code in listOf("owner", "manager", "accountant", "salesperson")
+    val canCreateSales = current.role_code in listOf("owner", "manager", "salesperson")
     val canManagePurchases = current.role_code in listOf("owner", "manager", "accountant", "warehouse_keeper")
     val canManageAccounting = current.role_code in listOf("owner", "manager", "accountant")
     val canManageCategories = current.role_code in listOf("owner", "manager", "warehouse_keeper")
@@ -230,7 +233,9 @@ fun StoreApplication(onLogout: () -> Unit) {
         bottomBar = {
             NavigationBar {
                 HomeTab.values().filter {
-                    (it != HomeTab.PURCHASES || canManagePurchases) &&
+                    (it != HomeTab.SALES || canViewSales) &&
+                        (it != HomeTab.CUSTOMERS || canManageCustomers) &&
+                        (it != HomeTab.PURCHASES || canManagePurchases) &&
                         (it != HomeTab.ACCOUNTING || canManageAccounting)
                 }.forEach { tab ->
                     NavigationBarItem(
@@ -278,11 +283,14 @@ fun StoreApplication(onLogout: () -> Unit) {
                     canManageAccounting = canManageAccounting,
                     canManageCategories = canManageCategories,
                     canViewReports = canViewReports,
-                    canManageSettings = isAdmin
+                    canManageSettings = isAdmin,
+                    canManageCustomers = canManageCustomers,
+                    canViewSales = canViewSales,
+                    canCreateSales = canCreateSales
                 )
                 HomeTab.PRODUCTS -> ProductsScreen(role = current.role_code)
                 HomeTab.STOCK -> StockScreen(role = current.role_code)
-                HomeTab.SALES -> SalesScreen()
+                HomeTab.SALES -> SalesScreen(canCreate = canCreateSales)
                 HomeTab.CUSTOMERS -> CustomersScreen()
                 HomeTab.PURCHASES -> PurchaseManagementScreen()
                 HomeTab.ACCOUNTING -> ExpensesScreen()
@@ -309,7 +317,10 @@ private fun DashboardScreen(
     canManageAccounting: Boolean,
     canManageCategories: Boolean,
     canViewReports: Boolean,
-    canManageSettings: Boolean
+    canManageSettings: Boolean,
+    canManageCustomers: Boolean,
+    canViewSales: Boolean,
+    canCreateSales: Boolean
 ) {
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
@@ -348,11 +359,15 @@ private fun DashboardScreen(
                 Button(onClick = onStock, modifier = Modifier.fillMaxWidth()) {
                     Text("عرض المخزون")
                 }
-                Button(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
-                    Text("سجل المبيعات")
+                if (canViewSales) {
+                    Button(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (canCreateSales) "سجل المبيعات وإنشاء فاتورة" else "عرض سجل المبيعات")
+                    }
                 }
-                Button(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
-                    Text("إدارة العملاء")
+                if (canManageCustomers) {
+                    Button(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
+                        Text("إدارة العملاء")
+                    }
                 }
                 if (canManagePurchases) {
                     Button(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
@@ -661,7 +676,7 @@ private fun StockScreen(role: String) {
 }
 
 @Composable
-private fun SalesScreen() {
+private fun SalesScreen(canCreate: Boolean) {
     val sales = remember { mutableStateListOf<HomeSale>() }
     var loading by remember { mutableStateOf(true) }
     var creatingSale by remember { mutableStateOf(false) }
@@ -690,8 +705,12 @@ private fun SalesScreen() {
                 Text("سجل المبيعات", style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold)
                 Text("الفواتير المسجلة من النظام المركزي.")
-                Button(onClick = { creatingSale = true }, modifier = Modifier.fillMaxWidth()) {
-                    Text("إنشاء فاتورة بيع")
+                if (canCreate) {
+                    Button(onClick = { creatingSale = true }, modifier = Modifier.fillMaxWidth()) {
+                        Text("إنشاء فاتورة بيع")
+                    }
+                } else {
+                    Text("صلاحية هذا الحساب تتيح عرض سجل المبيعات فقط.")
                 }
                 Spacer(Modifier.height(8.dp))
             }
