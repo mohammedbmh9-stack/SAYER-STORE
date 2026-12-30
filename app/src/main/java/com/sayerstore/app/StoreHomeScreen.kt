@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.functions.functions
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.query.Columns
 import io.ktor.client.statement.bodyAsText
 import kotlinx.coroutines.launch
 import kotlinx.serialization.Serializable
@@ -315,7 +316,7 @@ private fun DashboardScreen(
     var saleCount by remember { mutableStateOf("—") }
     LaunchedEffect(Unit) {
         runCatching {
-            productCount = SupabaseProvider.client.from("products").select("id")
+            productCount = SupabaseProvider.client.from("products").select(columns = Columns.list("id"))
                 .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
         runCatching {
