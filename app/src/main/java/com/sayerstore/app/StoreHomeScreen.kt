@@ -814,6 +814,7 @@ private fun CategoriesScreen() {
     val scope = rememberCoroutineScope()
     var name by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
+    var editingId by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
@@ -835,37 +836,71 @@ private fun CategoriesScreen() {
         Text("تصنيفات المنتجات", style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.Bold)
         OutlinedTextField(
-            value = name, onValueChange = { name = it },
+            value = name, onValueChange = { name = it; message = null },
             modifier = Modifier.fillMaxWidth(), label = { Text("اسم التصنيف") },
-            singleLine = true
+            singleLine = true, enabled = !busy
         )
         OutlinedTextField(
-            value = description, onValueChange = { description = it },
+            value = description, onValueChange = { description = it; message = null },
             modifier = Modifier.fillMaxWidth(), label = { Text("الوصف (اختياري)") },
-            singleLine = true
+            singleLine = true, enabled = !busy
         )
         Button(
-            enabled = !busy && name.isNotBlank(),
+            enabled = !busy && name.trim().length >= 2,
             modifier = Modifier.fillMaxWidth(),
             onClick = {
                 scope.launch {
                     busy = true
+                    message = null
+                    val submittedName = name.trim()
+                    val submittedDescription = description.trim().takeIf { it.isNotBlank() }
+                    val targetId = editingId
                     try {
-                        SupabaseProvider.client.from("categories").insert(buildJsonObject {
-                            put("name", name.trim())
-                            put("description", description.trim().ifBlank { null })
-                            put("is_active", true)
-                        })
+                        if (targetId == null) {
+                            SupabaseProvider.client.from("categories").insert(buildJsonObject {
+                                put("name", submittedName)
+                                if (submittedDescription == null) put("description", JsonNull)
+                                else put("description", submittedDescription)
+                                put("is_active", true)
+                            })
+                        } else {
+                            SupabaseProvider.client.from("categories").update({
+                                set("name", submittedName)
+                                set("description", submittedDescription)
+                                set("updated_at", java.time.Instant.now().toString())
+                            }) {
+                                filter {
+                                    eq("id", targetId)
+                                }
+                            }
+                        }
+                        reload()
+                        if (targetId != null) {
+                            val saved = categories.firstOrNull { it.id == targetId }
+                                ?: throw IllegalStateException("تعذر العثور على التصنيف بعد التعديل.")
+                            if (saved.name != submittedName || saved.description != submittedDescription) {
+                                throw IllegalStateException("لم تتطابق بيانات التصنيف المحفوظة مع التعديل.")
+                            }
+                        }
                         name = ""
                         description = ""
-                        message = "تم حفظ التصنيف."
-                        reload()
+                        editingId = null
+                        message = if (targetId == null) "تمت إضافة التصنيف والتحقق منه."
+                            else "تم تعديل التصنيف والتحقق من حفظه."
                     } catch (e: Exception) {
                         message = e.message ?: "تعذر حفظ التصنيف."
                     } finally { busy = false }
                 }
             }
-        ) { Text(if (busy) "جارٍ الحفظ..." else "إضافة تصنيف") }
+        ) {
+            Text(if (busy) "جارٍ الحفظ..." else if (editingId == null) "إضافة تصنيف" else "حفظ التعديلات")
+        }
+        if (editingId != null) {
+            OutlinedButton(
+                onClick = { editingId = null; name = ""; description = ""; message = null },
+                modifier = Modifier.fillMaxWidth(), enabled = !busy
+            ) { Text("إلغاء التعديل") }
+        }
 
         if (loading) {
             CircularProgressIndicator(Modifier.align(Alignment.CenterHorizontally).padding(12.dp))
@@ -873,10 +908,52 @@ private fun CategoriesScreen() {
             LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(categories, key = { it.id }) { category ->
                     Card(Modifier.fillMaxWidth()) {
-                        Column(Modifier.padding(12.dp)) {
+                        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Text(category.name, fontWeight = FontWeight.Bold)
                             Text(category.description ?: "بدون وصف")
                             Text(if (category.is_active) "نشط" else "متوقف")
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedButton(
+                                    onClick = {
+                                        editingId = category.id
+                                        name = category.name
+                                        description = category.description.orEmpty()
+                                        message = null
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text("تعديل") }
+                                OutlinedButton(
+                                    onClick = {
+                                        scope.launch {
+                                            busy = true
+                                            message = null
+                                            val desired = !category.is_active
+                                            try {
+                                                SupabaseProvider.client.from("categories").update({
+                                                    set("is_active", desired)
+                                                    set("updated_at", java.time.Instant.now().toString())
+                                                }) {
+                                                    filter {
+                                                        eq("id", category.id)
+                                                    }
+                                                }
+                                                reload()
+                                                val saved = categories.firstOrNull { it.id == category.id }
+                                                if (saved?.is_active != desired) {
+                                                    throw IllegalStateException("تعذر التحقق من حالة التصنيف بعد الحفظ.")
+                                                }
+                                                message = if (desired) "تم تفعيل التصنيف."
+                                                    else "تم إيقاف التصنيف مع الاحتفاظ بالمنتجات المرتبطة به."
+                                            } catch (e: Exception) {
+                                                message = e.message ?: "تعذر تغيير حالة التصنيف."
+                                            } finally { busy = false }
+                                        }
+                                    },
+                                    enabled = !busy,
+                                    modifier = Modifier.weight(1f)
+                                ) { Text(if (category.is_active) "إيقاف" else "تفعيل") }
+                            }
                         }
                     }
                 }
@@ -886,7 +963,6 @@ private fun CategoriesScreen() {
         message?.let { Text(it, color = MaterialTheme.colorScheme.error) }
     }
 }
-
 
 @Serializable
 private data class ReportSale(
