@@ -77,7 +77,7 @@ private enum class Section(val title:String) {
     }
     Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
      launchRequest{
-      val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("email",email).put("password",password).put("bootstrapToken",bootstrap))
+      val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("identifier",email).put("password",password).put("bootstrapToken",bootstrap))
       require(response.ok){response.body.optString("message","فشل تأسيس الحساب الأول.")}
       settings.saveToken(response.body.getString("token"));displayName=fullName;identityRequired=true;stage=Stage.IDENTITY
      }
@@ -102,7 +102,7 @@ private enum class Section(val title:String) {
      }
     }
     Stage.HOME->StoreHome(displayName,section,{section=it},summary,{summary=it},busy,message,api){
-     launchRequest{settings.clearToken();stage=Stage.LOGIN}
+     launchRequest{try{api.request("POST","/api/v1/auth/logout",org.json.JSONObject(),authenticated=true)}finally{settings.clearToken();stage=Stage.LOGIN}}
     }
    }
   }
