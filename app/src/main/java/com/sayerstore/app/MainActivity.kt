@@ -232,8 +232,8 @@ private fun AuthenticationGate() {
                                     }
                                 }
                                 AccessType.STAFF -> require(profile.role_code in listOf(
-                                    "accountant", "warehouse_keeper", "salesperson", "manager", "owner"
-                                )) { "هذا الحساب غير مسجل كحساب موظف." }
+                                    "accountant", "warehouse_keeper", "salesperson"
+                                )) { "هذا الحساب ليس حساب موظف. استخدم بوابة المالك أو المدير إذا كان حسابك إدارياً." }
                                 AccessType.CUSTOMER -> {
                                     if (profile.role_code == "pending") {
                                         require(fullName.trim().length >= 2) { "أدخل اسمك لإكمال تسجيل حساب العميل." }
