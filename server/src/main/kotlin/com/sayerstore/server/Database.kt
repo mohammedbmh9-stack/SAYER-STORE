@@ -311,6 +311,7 @@ object Database {
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'PURCHASE_RECEIVED','purchases',?::uuid,jsonb_build_object('purchaseNumber',?,'total',?,'paid',?))").use{p->p.setString(1,actor);p.setString(2,purchaseId);p.setString(3,number);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()}
   result
  }
+ fun listExpenseAccounts():List<AccountDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,code,name_ar from accounts where account_type='EXPENSE' and is_active order by code").use{q->buildList{while(q.next())add(AccountDto(q.getString(1),q.getString(2),q.getString(3)))}}}}
  fun createExpense(actor:String,r:ExpenseRequest):ExpenseResult=tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
   c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId' from idempotency_keys where key=?").use{p->

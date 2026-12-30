@@ -145,6 +145,10 @@ fun Application.module() {
     if(r.name.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("اسم المورد مطلوب."));return@post}
     call.respond(HttpStatusCode.Created,Database.createSupplier(r))
    }
+   get("/api/v1/accounts/expenses"){
+    if(!call.hasPermission("accounting.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض دليل الحسابات."));return@get}
+    call.respond(mapOf("items" to Database.listExpenseAccounts()))
+   }
    get("/api/v1/expenses"){
     if(!call.hasPermission("accounting.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المصروفات."));return@get}
     call.respond(mapOf("items" to Database.listExpenses()))
@@ -228,7 +232,7 @@ private fun token(id:String,role:String,sessionId:String,secret:String,issuer:St
 @Serializable data class SupplierRequest(val name:String,val phone:String?=null,val email:String?=null)
 @Serializable data class SupplierDto(val id:String,val name:String,val phone:String?,val email:String?,val active:Boolean)
 @Serializable data class PurchaseLineRequest(val productId:String,val quantity:Double,val unitCost:Double)
-@Serializable data class ExpenseRequest(val expenseCode:String,val amount:Double,val description:String,val expenseDate:String,val paymentMethod:String="cash",val idempotencyKey:String)
+@Serializable data class AccountDto(val id:String,val code:String,val name:String)\n@Serializable data class ExpenseRequest(val expenseCode:String,val amount:Double,val description:String,val expenseDate:String,val paymentMethod:String="cash",val idempotencyKey:String)
 @Serializable data class ExpenseResult(val expenseId:String,val expenseNumber:String,val amount:String,val journalEntryId:String,val replayed:Boolean=false)
 @Serializable data class ExpenseDto(val id:String,val expenseNumber:String,val accountName:String,val amount:String,val description:String,val expenseDate:String)
 @Serializable data class FinancialSummary(val from:String,val to:String,val salesCount:Long,val revenue:String,val collected:String,val receivables:String,val cogs:String,val operatingExpenses:String,val grossProfit:String,val netProfit:String,val purchaseCount:Long,val purchasesTotal:String)
