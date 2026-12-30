@@ -119,7 +119,7 @@ fun Application.module() {
     if(!call.hasPermission("sales.create")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل البيع."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val request=call.receive<SaleRequest>()
-    if(request.items.isEmpty()||request.items.size>100||request.idempotencyKey.length<16||request.items.any{it.quantity<=0}||request.paidAmount<0){
+    if(request.items.isEmpty()||request.items.size>100||request.idempotencyKey.length !in 16..160||request.items.any{!it.quantity.isFinite()||it.quantity<=0}||!request.paidAmount.isFinite()||request.paidAmount<0){
      call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والمبلغ المدفوع ومفتاح العملية."));return@post
     }
     call.respond(Database.createSale(principal.payload.subject,request))
@@ -128,7 +128,7 @@ fun Application.module() {
    post("/api/v1/products"){
     if(!call.hasPermission("products.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة المنتجات."));return@post}
     val r=call.receive<ProductRequest>()
-    if(r.sku.isBlank()||r.name.isBlank()||r.salePrice<0||r.costPrice<0||r.minStock<0){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من رمز الصنف واسمه وأسعاره وكميته الدنيا."));return@post}
+    if(r.sku.isBlank()||r.sku.length>80||r.name.isBlank()||r.name.length>220||r.unitName.isBlank()||!r.salePrice.isFinite()||!r.costPrice.isFinite()||!r.minStock.isFinite()||r.salePrice<0||r.costPrice<0||r.minStock<0||r.discountPrice?.let{!it.isFinite()||it<0||it>r.salePrice}==true){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من رمز الصنف واسمه وأسعاره وكميته الدنيا."));return@post}
     call.respond(HttpStatusCode.Created,Database.createProduct(r))
    }
    get("/api/v1/categories"){if(!call.hasPermission("products.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية عرض الأقسام."));return@get};call.respond(mapOf("items" to Database.listCategories()))}
@@ -161,7 +161,7 @@ fun Application.module() {
     if(!call.hasPermission("accounting.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسجيل المصروفات."));return@post}
     val p=call.principal<JWTPrincipal>()!!
     val request=call.receive<ExpenseRequest>()
-    if(request.amount<=0||request.description.isBlank()||request.expenseCode.isBlank()||request.idempotencyKey.length<16){
+    if(!request.amount.isFinite()||request.amount<=0||request.description.isBlank()||request.expenseCode.isBlank()||request.idempotencyKey.length !in 16..160){
      call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل قيمة المصروف ووصفه ورمزه ومفتاح العملية."));return@post
     }
     call.respond(Database.createExpense(p.payload.subject,request))
@@ -183,7 +183,7 @@ fun Application.module() {
     if(!call.hasPermission("purchases.receive")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية استلام المشتريات."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val r=call.receive<PurchaseRequest>()
-    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length<16||r.items.any{it.quantity<=0||it.unitCost<0}||r.paidAmount<0||r.discountAmount<0){
+    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length !in 16..160||r.items.any{!it.quantity.isFinite()||!it.unitCost.isFinite()||it.quantity<=0||it.unitCost<0}||!r.paidAmount.isFinite()||!r.discountAmount.isFinite()||r.paidAmount<0||r.discountAmount<0){
      call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والتكلفة والخصم والمبلغ المدفوع."));return@post
     }
     call.respond(Database.receivePurchase(principal.payload.subject,r))
@@ -204,7 +204,7 @@ fun Application.module() {
     if(!call.hasPermission("inventory.adjust")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تسوية المخزون."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val r=call.receive<StockAdjustmentRequest>()
-    if(r.idempotencyKey.length<16||r.quantityDelta==0.0||r.notes.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("مفتاح العملية والكمية والسبب مطلوبة."));return@post}
+    if(r.idempotencyKey.length !in 16..160||!r.quantityDelta.isFinite()||r.quantityDelta==0.0||r.notes.isBlank()){call.respond(HttpStatusCode.BadRequest,ApiMessage("مفتاح العملية والكمية والسبب مطلوبة."));return@post}
     call.respond(Database.adjustStock(principal.payload.subject,r))
    }
   }
