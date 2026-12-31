@@ -11,7 +11,8 @@ PSQL=(psql -h "$DB_HOST" -p "$DB_PORT" -U "$DB_USER" -d "$DB_NAME" -v ON_ERROR_S
 for migration in \
   server/src/main/resources/db/migration/V1__initial_schema.sql \
   server/src/main/resources/db/migration/V2__purchases_and_accounting.sql \
-  server/src/main/resources/db/migration/V3__rbac_employees_sessions.sql; do
+  server/src/main/resources/db/migration/V3__rbac_employees_sessions.sql \
+  server/src/main/resources/db/migration/V4__order_lifecycle_foundation.sql; do
   "${PSQL[@]}" -f "$migration"
 done
 
@@ -61,6 +62,32 @@ BEGIN
     END IF;
 
     IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='orders' AND column_name='warehouse_id'
+    ) OR NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_schema='public' AND table_name='orders' AND column_name='idempotency_key'
+    ) THEN
+        RAISE EXCEPTION 'Order lifecycle columns missing';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='uq_orders_idempotency_key') THEN
+        RAISE EXCEPTION 'Order idempotency unique index missing';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND indexname='uq_stock_reservations_active') THEN
+        RAISE EXCEPTION 'Active stock reservation uniqueness missing';
+    END IF;
+
+    IF to_regclass('public.order_status_history') IS NULL THEN
+        RAISE EXCEPTION 'Order status history table missing';
+    END IF;
+
+    IF NOT EXISTS (SELECT 1 FROM public.permissions WHERE code='orders.confirm') THEN
+        RAISE EXCEPTION 'Order confirmation permission missing';
+    END IF;
+
+    IF NOT EXISTS (
         SELECT 1 FROM public.role_permissions
         WHERE role_code='SUPER_ADMIN' AND permission_code='backup.manage'
     ) THEN
@@ -69,4 +96,4 @@ BEGIN
 END
 $$;
 SQL
-echo "PostgreSQL 17 V1-V3 migration smoke test passed."
+echo "PostgreSQL 17 V1-V4 migration smoke test passed."
