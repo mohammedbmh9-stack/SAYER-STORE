@@ -30,6 +30,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sayerstore.app.ui.components.BmhBrandLockup
 import io.github.jan.supabase.postgrest.from
 import com.sayerstore.app.data.local.PublicCatalogCacheEntity
 import com.sayerstore.app.data.local.StoreDatabase
@@ -115,8 +116,9 @@ fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("SAYER STORE", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                Text("متجر المنتجات", style = MaterialTheme.typography.bodySmall)
+                BmhBrandLockup()
+                Text("متجر المنتجات", style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
             if (onLogout != null) { OutlinedButton(onClick = onLogout) { Text(if (isGuest) "إنهاء التصفح" else "تسجيل الخروج") } }
         }
