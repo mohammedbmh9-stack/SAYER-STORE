@@ -1,13 +1,16 @@
 package com.sayerstore.app
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.background
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -314,9 +317,17 @@ private fun DashboardScreen(
     var productCount by remember { mutableStateOf("—") }
     var customerCount by remember { mutableStateOf("—") }
     var saleCount by remember { mutableStateOf("—") }
-    LaunchedEffect(Unit) {
+    var salesTotal by remember { mutableStateOf(0.0) }
+    var collectedTotal by remember { mutableStateOf(0.0) }
+    var recentSales by remember { mutableStateOf(emptyList<HomeSale>()) }
+    var dailySales by remember { mutableStateOf(emptyList<Double>()) }
+    var loading by remember { mutableStateOf(true) }
+
+    suspend fun refreshDashboard() {
+        loading = true
         runCatching {
-            productCount = SupabaseProvider.client.from("products").select(columns = Columns.list("id"))
+            productCount = SupabaseProvider.client.from("products")
+                .select(columns = Columns.list("id"))
                 .decodeList<kotlinx.serialization.json.JsonObject>().size.toString()
         }
         runCatching {
@@ -324,81 +335,250 @@ private fun DashboardScreen(
                 .decodeList<HomeCustomer>().size.toString()
         }
         runCatching {
-            saleCount = SupabaseProvider.client.from("sales").select()
-                .decodeList<HomeSale>().size.toString()
+            val rows = SupabaseProvider.client.from("sales")
+                .select(columns = Columns.list(
+                    "id", "invoice_number", "status", "total_amount",
+                    "paid_amount", "currency", "created_at"
+                )).decodeList<HomeSale>()
+            saleCount = rows.size.toString()
+            salesTotal = rows.sumOf { it.total_amount }
+            collectedTotal = rows.sumOf { it.paid_amount }
+            recentSales = rows.sortedByDescending { it.created_at }.take(4)
+            dailySales = rows.groupBy { it.created_at.take(10) }
+                .toSortedMap().values.map { day -> day.sumOf { it.total_amount } }.takeLast(7)
         }
+        loading = false
     }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("مرحباً بك في متجرك", style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold)
-        Text("ملخص SAYER STORE")
+    LaunchedEffect(Unit) { refreshDashboard() }
+
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            colors = androidx.compose.material3.CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer
+            ),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(
+                Modifier.fillMaxWidth().padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(7.dp)
+            ) {
+                Text(
+                    "BMH  •  SAYER STORE",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "مرحباً، " + (profile.full_name?.takeIf { it.isNotBlank() } ?: "مدير المتجر"),
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    "نظرة مباشرة على أداء متجرك اليوم",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.78f),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+                Spacer(Modifier.height(5.dp))
+                Text(
+                    "إجمالي المبيعات المسجلة",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.82f),
+                    style = MaterialTheme.typography.labelMedium
+                )
+                Text(
+                    dashboardMoney(salesTotal) + " ر.ي",
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "المحصل: " + dashboardMoney(collectedTotal) + " ر.ي",
+                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                    Spacer(Modifier.weight(1f))
+                    Text(
+                        "BMH",
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Black
+                    )
+                }
+            }
+        }
+
+        Text("ملخص المتجر", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             MetricCard("المنتجات", productCount, Modifier.weight(1f))
             MetricCard("العملاء", customerCount, Modifier.weight(1f))
             MetricCard("الفواتير", saleCount, Modifier.weight(1f))
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("الوصول السريع", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-                Button(onClick = onProducts, modifier = Modifier.fillMaxWidth()) {
-                    Text("إدارة المنتجات")
-                }
-                Button(onClick = onStock, modifier = Modifier.fillMaxWidth()) {
-                    Text("عرض المخزون")
-                }
-                Button(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
-                    Text("سجل المبيعات")
-                }
-                Button(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
-                    Text("إدارة العملاء")
-                }
-                if (canManagePurchases) {
-                    Button(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
-                        Text("المشتريات والموردون")
+
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large
+        ) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("حركة المبيعات", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                        Text("حسب الأيام المسجلة في النظام", style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
+                    Text("آخر 7 أيام", color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.labelMedium)
                 }
-                if (canManageAccounting) {
-                    Button(onClick = onAccounting, modifier = Modifier.fillMaxWidth()) {
-                        Text("المصروفات والحسابات")
-                    }
-                }
-                if (canManageCategories) {
-                    OutlinedButton(onClick = onCategories, modifier = Modifier.fillMaxWidth()) {
-                        Text("إدارة تصنيفات المنتجات")
-                    }
-                }
-                if (canViewReports) {
-                    OutlinedButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
-                        Text("التقارير التشغيلية")
-                    }
-                }
-                if (canManageSettings) {
-                    OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
-                        Text("إعدادات المتجر")
-                    }
-                }
-                if (canManageEmployees) {
-                    OutlinedButton(onClick = onEmployees, modifier = Modifier.fillMaxWidth()) {
-                        Text("إدارة الموظفين والصلاحيات")
+                if (dailySales.isEmpty()) {
+                    Text(
+                        if (loading) "جارٍ تحميل بيانات المبيعات..." else "ستظهر حركة المبيعات هنا بعد تسجيل أول فاتورة.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                } else {
+                    val maxValue = (dailySales.maxOrNull() ?: 0.0).coerceAtLeast(1.0)
+                    Row(
+                        Modifier.fillMaxWidth().height(104.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        dailySales.forEach { amount ->
+                            Column(
+                                Modifier.weight(1f).fillMaxHeight(),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.Bottom
+                            ) {
+                                Text(
+                                    dashboardMoney(amount),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1
+                                )
+                                Spacer(Modifier.height(5.dp))
+                                Box(
+                                    Modifier.fillMaxWidth().height(
+                                        (72.0 * (amount / maxValue)).coerceAtLeast(5.0).dp
+                                    ).background(
+                                        MaterialTheme.colorScheme.primary,
+                                        MaterialTheme.shapes.small
+                                    )
+                                )
+                            }
+                        }
                     }
                 }
             }
         }
-        Card(Modifier.fillMaxWidth()) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("إعدادات المتجر", style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold)
-                Text("النطاق: متجر واحد")
-                Text("العملة: الريال اليمني (YER)")
-                Text("المستخدم: " + (profile.full_name ?: profile.role_code))
-                Text("الاتصال: Supabase Cloud")
-                Text("عمليات البيع وحركات المخزون تحتاج المعاملات الخادمية الذرية.")
+
+        Card(modifier = Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("آخر الفواتير", modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Text(
+                        "المتبقي: " + dashboardMoney((salesTotal - collectedTotal).coerceAtLeast(0.0)) + " ر.ي",
+                        color = MaterialTheme.colorScheme.tertiary,
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+                if (recentSales.isEmpty()) {
+                    Text(
+                        if (loading) "جارٍ تحميل الفواتير..." else "لا توجد فواتير مسجلة حتى الآن.",
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    recentSales.forEach { sale ->
+                        Row(
+                            Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(sale.invoice_number ?: "فاتورة بيع",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold)
+                                Text(sale.created_at.replace("T", " ").take(16),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            }
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(dashboardMoney(sale.total_amount) + " ر.ي",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.Bold)
+                                Text(
+                                    if (sale.paid_amount >= sale.total_amount) "مكتملة السداد" else "متبقي",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (sale.paid_amount >= sale.total_amount)
+                                        MaterialTheme.colorScheme.secondary
+                                    else MaterialTheme.colorScheme.tertiary
+                                )
+                            }
+                        }
+                    }
+                }
+                OutlinedButton(onClick = onSales, modifier = Modifier.fillMaxWidth()) {
+                    Text("عرض جميع الفواتير")
+                }
             }
         }
+
+        Card(Modifier.fillMaxWidth(), shape = MaterialTheme.shapes.large) {
+            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text("الوصول السريع", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(onClick = onProducts, modifier = Modifier.weight(1f)) { Text("المنتجات") }
+                    Button(onClick = onStock, modifier = Modifier.weight(1f)) { Text("المخزون") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = onSales, modifier = Modifier.weight(1f)) { Text("المبيعات") }
+                    OutlinedButton(onClick = onCustomers, modifier = Modifier.weight(1f)) { Text("العملاء") }
+                }
+                if (canManagePurchases || canManageAccounting) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canManagePurchases) {
+                            OutlinedButton(onClick = onPurchases, modifier = Modifier.weight(1f)) { Text("المشتريات") }
+                        }
+                        if (canManageAccounting) {
+                            OutlinedButton(onClick = onAccounting, modifier = Modifier.weight(1f)) { Text("المصروفات") }
+                        }
+                    }
+                }
+                if (canManageCategories || canViewReports) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canManageCategories) {
+                            OutlinedButton(onClick = onCategories, modifier = Modifier.weight(1f)) { Text("التصنيفات") }
+                        }
+                        if (canViewReports) {
+                            OutlinedButton(onClick = onReports, modifier = Modifier.weight(1f)) { Text("التقارير") }
+                        }
+                    }
+                }
+                if (canManageEmployees || canManageSettings) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (canManageEmployees) {
+                            OutlinedButton(onClick = onEmployees, modifier = Modifier.weight(1f)) { Text("الموظفون") }
+                        }
+                        if (canManageSettings) {
+                            OutlinedButton(onClick = onSettings, modifier = Modifier.weight(1f)) { Text("الإعدادات") }
+                        }
+                    }
+                }
+            }
+        }
+
+        Text(
+            "BMH · جودة وضمان · الرفيق في كل بيت",
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            style = MaterialTheme.typography.labelMedium
+        )
     }
 }
+
+private fun dashboardMoney(value: Double): String = "%.0f".format(value)
 
 @Composable
 private fun MetricCard(label: String, value: String, modifier: Modifier = Modifier) {
