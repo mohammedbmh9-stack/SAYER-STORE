@@ -120,7 +120,7 @@ fun CustomerPortalScreen(onLogout: (() -> Unit)?, isGuest: Boolean = false) {
                 Text("متجر المنتجات", style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (onLogout != null) { OutlinedButton(onClick = onLogout) { Text(if (isGuest) "إنهاء التصفح" else "تسجيل الخروج") } }
+            if (onLogout != null) { OutlinedButton(onClick = onLogout) { Text(if (isGuest) "دخول الإدارة" else "تسجيل الخروج") } }
         }
         Spacer(Modifier.height(12.dp))
         OutlinedTextField(
