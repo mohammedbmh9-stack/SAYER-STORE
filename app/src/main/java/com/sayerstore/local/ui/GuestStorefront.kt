@@ -139,7 +139,12 @@ fun GuestStorefront(
                     }
                 }
             }
-            if (offlineNotice.isNotBlank()) item {\n                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(14.dp)) {\n                    Text(offlineNotice, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)\n                }\n            }\n            item { Text("المنتجات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            if (offlineNotice.isNotBlank()) item {
+                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(14.dp)) {
+                    Text(offlineNotice, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)
+                }
+            }
+            item { Text("المنتجات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             when {
                 loading -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() } }
                 error.isNotBlank() -> item {
