@@ -236,6 +236,88 @@ object Database {
   }
   result
  }
+
+ @kotlinx.serialization.Serializable data class OrderResult(val orderId:String,val orderNumber:String,val totalAmount:String,val status:String,val replayed:Boolean=false)
+ @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<PurchaseLineRequest>,val idempotencyKey:String)
+
+ fun createOrder(actor:String,r:OrderCreateRequest):OrderResult=tx{c->
+  c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
+  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount' from idempotency_keys where key=?").use{p->
+   p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
+    check(q.getString(1)==actor&&q.getString(2)=="ORDER_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    return@tx OrderResult(q.getString(3),q.getString(4),q.getString(5),"DRAFT",true)
+   }}
+  }
+  c.prepareStatement("select 1 from warehouses where id=?::uuid and is_active").use{p->p.setString(1,r.warehouseId);p.executeQuery().use{q->check(q.next()){"المخزن غير موجود أو غير نشط."}}}
+  if(r.customerId!=null)c.prepareStatement("select 1 from customers where id=?::uuid and is_active").use{p->p.setString(1,r.customerId);p.executeQuery().use{q->check(q.next()){"العميل غير موجود أو موقوف."}}}
+  val grouped=r.items.groupBy{it.productId}.toSortedMap().mapValues{(_,v)->v.fold(java.math.BigDecimal.ZERO){a,x->a.add(java.math.BigDecimal.valueOf(x.quantity))}}
+  val orderId=java.util.UUID.randomUUID().toString()
+  val number="ORD-"+java.time.LocalDate.now(java.time.ZoneId.of("Asia/Aden")).toString().replace("-","")+"-"+orderId.take(8).uppercase()
+  val products=grouped.map{(id,qty)->
+   val product=c.prepareStatement("select id::text,sku,name,sale_price,cost_price,track_stock from products where id=?::uuid and is_active for share").use{p->p.setString(1,id);p.executeQuery().use{q->check(q.next()){"منتج غير موجود أو موقوف."};ProductSaleData(q.getString(1),q.getString(2),q.getString(3),q.getBigDecimal(4),q.getBigDecimal(5),q.getBoolean(6))}}
+   product to qty
+  }
+  var subtotal=java.math.BigDecimal.ZERO
+  for((p,q) in products)subtotal=subtotal.add(p.salePrice.multiply(q))
+  subtotal=subtotal.setScale(2,java.math.RoundingMode.HALF_UP)
+  val discount=java.math.BigDecimal.valueOf(r.discountAmount).setScale(2,java.math.RoundingMode.HALF_UP)
+  val shipping=java.math.BigDecimal.valueOf(r.shippingAmount).setScale(2,java.math.RoundingMode.HALF_UP)
+  check(discount.signum()>=0&&discount<=subtotal&&shipping.signum()>=0){"الخصم أو الشحن غير صحيح."}
+  val total=subtotal.subtract(discount).add(shipping).setScale(2,java.math.RoundingMode.HALF_UP)
+  check(total.signum()>0){"إجمالي الطلب يجب أن يكون موجباً."}
+  c.prepareStatement("insert into orders(id,order_number,customer_id,warehouse_id,idempotency_key,status,payment_status,currency,subtotal,discount_amount,shipping_amount,total_amount,paid_amount,notes,created_by) values(?::uuid,?,?::uuid,?::uuid,?,'DRAFT','UNPAID','YER',?,?,?,?,0,?,?::uuid)").use{p->
+   p.setString(1,orderId);p.setString(2,number);p.setString(3,r.customerId);p.setString(4,r.warehouseId);p.setString(5,r.idempotencyKey);p.setBigDecimal(6,subtotal);p.setBigDecimal(7,discount);p.setBigDecimal(8,shipping);p.setBigDecimal(9,total);p.setString(10,r.notes);p.setString(11,actor);p.executeUpdate()
+  }
+  for((p,q) in products)c.prepareStatement("insert into order_items(order_id,product_id,product_name_snapshot,sku_snapshot,quantity,unit_price,unit_cost_snapshot,discount_amount,line_total) values(?::uuid,?::uuid,?,?,?,?,?,0,?)").use{x->x.setString(1,orderId);x.setString(2,p.id);x.setString(3,p.name);x.setString(4,p.sku);x.setBigDecimal(5,q);x.setBigDecimal(6,p.salePrice);x.setBigDecimal(7,p.costPrice);x.setBigDecimal(8,p.salePrice.multiply(q).setScale(2,java.math.RoundingMode.HALF_UP));x.executeUpdate()}
+  c.prepareStatement("insert into order_status_history(order_id,new_status,changed_by,reason) values(?::uuid,'DRAFT',?::uuid,'إنشاء الطلب')").use{p->p.setString(1,orderId);p.setString(2,actor);p.executeUpdate()}
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'ORDER_CREATE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,number);p.setString(5,total.toPlainString());p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id) values(?::uuid,'ORDER_CREATED','orders',?::uuid)").use{p->p.setString(1,actor);p.setString(2,orderId);p.executeUpdate()}
+  OrderResult(orderId,number,total.toPlainString(),"DRAFT")
+ }
+
+ fun transitionOrder(actor:String,orderId:String,action:String):OrderResult=tx{c->
+  val row=c.prepareStatement("select order_number,status,warehouse_id::text,total_amount::text from orders where id=?::uuid for update").use{p->p.setString(1,orderId);p.executeQuery().use{q->check(q.next()){"الطلب غير موجود."};listOf(q.getString(1),q.getString(2),q.getString(3),q.getString(4))}}
+  val number=row[0];val status=row[1];val warehouse=row[2]
+  val next=when(action){
+   "CONFIRM"->{
+    check(status=="DRAFT"){"لا يمكن تأكيد الطلب إلا من حالة المسودة."}
+    val items=c.prepareStatement("select oi.product_id::text,oi.quantity,p.track_stock from order_items oi join products p on p.id=oi.product_id where oi.order_id=?::uuid order by oi.product_id").use{p->p.setString(1,orderId);p.executeQuery().use{q->buildList{while(q.next())add(Triple(q.getString(1),q.getBigDecimal(2),q.getBoolean(3)))}}}
+    check(items.isNotEmpty()){"الطلب لا يحتوي على أصناف."}
+    for((product,qty,tracked) in items)if(tracked){
+     c.prepareStatement("insert into warehouse_stock(warehouse_id,product_id,quantity,reserved_quantity) values(?::uuid,?::uuid,0,0) on conflict do nothing").use{p->p.setString(1,warehouse);p.setString(2,product);p.executeUpdate()}
+     val n=c.prepareStatement("update warehouse_stock set reserved_quantity=reserved_quantity+?,updated_at=now() where warehouse_id=?::uuid and product_id=?::uuid and quantity-reserved_quantity>=?").use{p->p.setBigDecimal(1,qty);p.setString(2,warehouse);p.setString(3,product);p.setBigDecimal(4,qty);p.executeUpdate()}
+     check(n==1){"المخزون المتاح غير كافٍ لأحد أصناف الطلب."}
+     c.prepareStatement("insert into stock_reservations(order_id,warehouse_id,product_id,quantity,status) values(?::uuid,?::uuid,?,?,'ACTIVE')").use{p->p.setString(1,orderId);p.setString(2,warehouse);p.setString(3,product);p.setBigDecimal(4,qty);p.executeUpdate()}
+    }
+    "CONFIRMED"
+   }
+   "CANCEL"->{
+    check(status=="DRAFT"||status=="CONFIRMED"){"لا يمكن إلغاء الطلب في حالته الحالية."}
+    val active=c.prepareStatement("select product_id::text,quantity from stock_reservations where order_id=?::uuid and status='ACTIVE' order by product_id").use{p->p.setString(1,orderId);p.executeQuery().use{q->buildList{while(q.next())add(q.getString(1) to q.getBigDecimal(2))}}}
+    for((product,qty) in active){val n=c.prepareStatement("update warehouse_stock set reserved_quantity=reserved_quantity-?,updated_at=now() where warehouse_id=?::uuid and product_id=?::uuid and reserved_quantity>=?").use{p->p.setBigDecimal(1,qty);p.setString(2,warehouse);p.setString(3,product);p.setBigDecimal(4,qty);p.executeUpdate()};check(n==1){"فشل تحرير الحجز؛ يلزم فحص المخزون."}}
+    c.prepareStatement("update stock_reservations set status='RELEASED' where order_id=?::uuid and status='ACTIVE'").use{p->p.setString(1,orderId);p.executeUpdate()}
+    "CANCELLED"
+   }
+   "FULFILL"->{
+    check(status=="CONFIRMED"){"لا يمكن صرف المخزون إلا لطلب مؤكد."}
+    val active=c.prepareStatement("select product_id::text,quantity from stock_reservations where order_id=?::uuid and status='ACTIVE' order by product_id").use{p->p.setString(1,orderId);p.executeQuery().use{q->buildList{while(q.next())add(q.getString(1) to q.getBigDecimal(2))}}}
+    for((product,qty) in active){
+     val before=c.prepareStatement("select quantity,reserved_quantity from warehouse_stock where warehouse_id=?::uuid and product_id=?::uuid for update").use{p->p.setString(1,warehouse);p.setString(2,product);p.executeQuery().use{q->check(q.next()){"رصيد المخزون غير موجود."};q.getBigDecimal(1) to q.getBigDecimal(2)}}
+     check(before.first>=qty&&before.second>=qty){"رصيد المخزون لا يطابق الحجز؛ أوقف العملية وافحصه."}
+     val after=before.first.subtract(qty)
+     c.prepareStatement("update warehouse_stock set quantity=?,reserved_quantity=reserved_quantity-?,updated_at=now() where warehouse_id=?::uuid and product_id=?::uuid").use{p->p.setBigDecimal(1,after);p.setBigDecimal(2,qty);p.setString(3,warehouse);p.setString(4,product);p.executeUpdate()}
+     c.prepareStatement("insert into stock_movements(warehouse_id,product_id,movement_type,quantity_delta,quantity_before,quantity_after,reference_type,reference_id,idempotency_key,notes,created_by) values(?::uuid,?::uuid,'ORDER_FULFILL',?,?,?,'ORDER',?::uuid,?,?,?::uuid)").use{p->p.setString(1,warehouse);p.setString(2,product);p.setBigDecimal(3,qty.negate());p.setBigDecimal(4,before.first);p.setBigDecimal(5,after);p.setString(6,orderId);p.setString(7,"ORDER_FULFILL:"+orderId+":"+product);p.setString(8,"تجهيز الطلب "+number);p.setString(9,actor);p.executeUpdate()}
+    }
+    c.prepareStatement("update stock_reservations set status='CONSUMED' where order_id=?::uuid and status='ACTIVE'").use{p->p.setString(1,orderId);p.executeUpdate()}
+    "FULFILLED"
+   }
+   else->throw IllegalArgumentException("إجراء الطلب غير مدعوم.")
+  }
+  c.prepareStatement("update orders set status=?,updated_at=now() where id=?::uuid").use{p->p.setString(1,next);p.setString(2,orderId);p.executeUpdate()}
+  c.prepareStatement("insert into order_status_history(order_id,previous_status,new_status,changed_by,reason) values(?::uuid,?,?,?::uuid,?)").use{p->p.setString(1,orderId);p.setString(2,status);p.setString(3,next);p.setString(4,actor);p.setString(5,action);p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,?,'orders',?::uuid,jsonb_build_object('previousStatus',?,'status',?))").use{p->p.setString(1,actor);p.setString(2,"ORDER_"+next);p.setString(3,orderId);p.setString(4,status);p.setString(5,next);p.executeUpdate()}
+  OrderResult(orderId,number,row[3],next)
+ }
  fun receivePurchase(actor:String,r:PurchaseRequest):PurchaseResult=tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
   c.prepareStatement("select actor_id::text,operation,response_json->>'purchaseId',response_json->>'purchaseNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
