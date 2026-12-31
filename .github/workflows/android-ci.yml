@@ -46,6 +46,9 @@ jobs:
           gradle --version
 
       - name: Assemble debug APK
+        env:
+          POSTHOG_PROJECT_TOKEN: ${{ secrets.POSTHOG_PROJECT_TOKEN }}
+          POSTHOG_HOST: ${{ vars.POSTHOG_HOST }}
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload debug APK
