@@ -80,7 +80,7 @@ dependencies {
     implementation(libs.supabase.auth)
     implementation(libs.supabase.postgrest)
     implementation(libs.supabase.functions)
-    implementation(libs.ktor.client.android)
+    implementation(libs.ktor.client.android)\n    implementation("io.sentry:sentry-android:8.69.1")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
