@@ -34,12 +34,14 @@ fun GuestStorefront(
     var selectedCategory by remember { mutableStateOf("") }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf("") }
+    var offlineNotice by remember { mutableStateOf("") }
     var refresh by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refresh, query, selectedCategory) {
         if (query.isNotBlank()) delay(300)
         loading = true
         error = ""
+        offlineNotice = ""
         try {
             val store = api.request("GET", "/api/v1/storefront")
             check(store.ok) { store.body.optString("message", "تعذر تحميل بيانات المتجر.") }
@@ -69,7 +71,7 @@ fun GuestStorefront(
                 if (cachedCategories != null) {
                     runCatching { JSONArray(cachedCategories.payloadJson) }.onSuccess { categories = it }
                 }
-                error = "الخادم غير متصل؛ تُعرض آخر نسخة محفوظة من المنتجات على هذا الجهاز."
+                offlineNotice = "أنت تتصفح آخر نسخة محفوظة؛ قد لا تعكس الأسعار أو التوفر الحالي."
             } else {
                 error = e.message ?: "تعذر الاتصال بالمتجر."
             }
@@ -137,7 +139,7 @@ fun GuestStorefront(
                     }
                 }
             }
-            item { Text("المنتجات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
+            if (offlineNotice.isNotBlank()) item {\n                Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RoundedCornerShape(14.dp)) {\n                    Text(offlineNotice, modifier = Modifier.padding(12.dp), color = MaterialTheme.colorScheme.onSecondaryContainer)\n                }\n            }\n            item { Text("المنتجات", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold) }
             when {
                 loading -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = androidx.compose.ui.Alignment.Center) { CircularProgressIndicator() } }
                 error.isNotBlank() -> item {
