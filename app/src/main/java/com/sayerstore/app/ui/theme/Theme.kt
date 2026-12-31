@@ -1,61 +1,63 @@
 package com.sayerstore.app.ui.theme
 
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
 /**
- * SAYER STORE premium navy visual foundation.
+ * BMH brand identity for SAYER STORE.
  *
- * The palette follows the approved 45-second reference:
- * deep navy canvas, layered blue surfaces and restrained cyan highlights.
- * Store-selected brand colors will be introduced as a separate persisted
- * dynamic palette during the store identity setup phase.
+ * Primary blue: #0158A6
+ * Deep blue:    #003B78
+ * Accent orange:#F15206
+ *
+ * White and very light neutral surfaces keep the interface clean and legible.
+ * The orange accent is reserved for emphasis and important actions.
  */
-private val SayerColorScheme = darkColorScheme(
-    primary = Color(0xFF4B8DFF),
+private val BmhColorScheme = lightColorScheme(
+    primary = Color(0xFF0158A6),
     onPrimary = Color(0xFFFFFFFF),
-    primaryContainer = Color(0xFF183B78),
-    onPrimaryContainer = Color(0xFFDCE8FF),
+    primaryContainer = Color(0xFFDCEBFA),
+    onPrimaryContainer = Color(0xFF003B78),
 
-    secondary = Color(0xFF43C6E8),
-    onSecondary = Color(0xFF06212B),
-    secondaryContainer = Color(0xFF124354),
-    onSecondaryContainer = Color(0xFFC9F3FF),
+    secondary = Color(0xFF003B78),
+    onSecondary = Color(0xFFFFFFFF),
+    secondaryContainer = Color(0xFFE4EDF7),
+    onSecondaryContainer = Color(0xFF002B59),
 
-    tertiary = Color(0xFF9B8CFF),
-    onTertiary = Color(0xFF17102E),
-    tertiaryContainer = Color(0xFF352B68),
-    onTertiaryContainer = Color(0xFFE8E1FF),
+    tertiary = Color(0xFFF15206),
+    onTertiary = Color(0xFFFFFFFF),
+    tertiaryContainer = Color(0xFFFFE5D8),
+    onTertiaryContainer = Color(0xFF762600),
 
-    background = Color(0xFF070D1B),
-    onBackground = Color(0xFFF1F5FF),
+    background = Color(0xFFF7F9FC),
+    onBackground = Color(0xFF142235),
 
-    surface = Color(0xFF101A2D),
-    onSurface = Color(0xFFF1F5FF),
-    surfaceVariant = Color(0xFF192944),
-    onSurfaceVariant = Color(0xFFB7C5DD),
+    surface = Color(0xFFFFFFFF),
+    onSurface = Color(0xFF142235),
+    surfaceVariant = Color(0xFFEDF2F8),
+    onSurfaceVariant = Color(0xFF52647A),
 
-    outline = Color(0xFF344967),
-    outlineVariant = Color(0xFF253852),
+    outline = Color(0xFF9AABBE),
+    outlineVariant = Color(0xFFD5DFEA),
 
-    error = Color(0xFFFF6B78),
-    onError = Color(0xFF2B0710),
-    errorContainer = Color(0xFF5A1D2A),
-    onErrorContainer = Color(0xFFFFDADF),
+    error = Color(0xFFBA1A1A),
+    onError = Color(0xFFFFFFFF),
+    errorContainer = Color(0xFFFFDAD6),
+    onErrorContainer = Color(0xFF410002),
 
-    inverseSurface = Color(0xFFE5ECF8),
-    inverseOnSurface = Color(0xFF172235),
-    inversePrimary = Color(0xFF245BB5),
+    inverseSurface = Color(0xFF26384D),
+    inverseOnSurface = Color(0xFFF0F4FA),
+    inversePrimary = Color(0xFF9BCBFF),
 
-    scrim = Color(0x99030A18)
+    scrim = Color(0x66001B36)
 )
 
 @Composable
 fun SayerStoreTheme(content: @Composable () -> Unit) {
     MaterialTheme(
-        colorScheme = SayerColorScheme,
+        colorScheme = BmhColorScheme,
         content = content
     )
 }
