@@ -245,10 +245,10 @@ object Database {
 
  fun createOrder(actor:String,r:OrderCreateRequest):OrderResult=tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select k.actor_id::text,k.operation,k.response_json->>'orderId',k.response_json->>'orderNumber',k.response_json->>'totalAmount',o.status from idempotency_keys k join orders o on o.id=(k.response_json->>'orderId')::uuid where k.key=?").use{p->
    p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="ORDER_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
-    return@tx OrderResult(q.getString(3),q.getString(4),q.getString(5),"DRAFT",true)
+    return@tx OrderResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
    }}
   }
   c.prepareStatement("select 1 from warehouses where id=?::uuid and is_active").use{p->p.setString(1,r.warehouseId);p.executeQuery().use{q->check(q.next()){"المخزن غير موجود أو غير نشط."}}}
