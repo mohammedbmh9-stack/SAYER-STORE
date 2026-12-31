@@ -37,6 +37,13 @@ fun Application.module() {
  }}
  routing {
   get("/api/v1/health"){call.respond(mapOf("status" to "ok","service" to "sayer-store-local"))}
+  get("/api/v1/storefront") { call.respond(Database.publicStore()) }
+  get("/api/v1/storefront/products") {
+   val query=call.request.queryParameters["q"]?.trim()?.take(80)
+   val categoryId=call.request.queryParameters["categoryId"]?.trim()?.takeIf{it.isNotBlank()}
+   call.respond(mapOf("items" to Database.listStorefrontProducts(query,categoryId)))
+  }
+  get("/api/v1/storefront/categories") { call.respond(mapOf("items" to Database.listStorefrontCategories())) }
   get("/api/v1/setup/status"){call.respond(mapOf("setupRequired" to !Database.isProvisioned(),"ownerRequired" to !Database.isProvisioned(),"identityRequired" to Database.identityRequired()))}
   post("/api/v1/setup/owner"){
    val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
