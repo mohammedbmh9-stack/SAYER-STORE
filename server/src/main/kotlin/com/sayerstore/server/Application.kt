@@ -21,7 +21,12 @@ import java.util.Date
 
 fun main(args:Array<String>)=EngineMain.main(args)
 fun Application.module() {
- Database.start(System.getenv("DATABASE_URL")?:error("DATABASE_URL is required"),System.getenv("DATABASE_USER")?:error("DATABASE_USER is required"),System.getenv("DATABASE_PASSWORD")?:error("DATABASE_PASSWORD is required"))
+ Database.start(
+  System.getenv("DATABASE_URL")?:error("DATABASE_URL is required"),
+  System.getenv("DATABASE_USER")?:error("DATABASE_USER is required"),
+  System.getenv("DATABASE_PASSWORD")?:error("DATABASE_PASSWORD is required"),
+  System.getenv("ALLOW_SCHEMA_MIGRATIONS")?.equals("true",ignoreCase=true)==true
+ )
  install(ContentNegotiation){json(Json{ignoreUnknownKeys=true;explicitNulls=false})}
  install(StatusPages){
   exception<IllegalArgumentException>{call,cause->call.respond(HttpStatusCode.BadRequest,ApiMessage(cause.message?.takeIf{it.isNotBlank()}?:"بيانات الطلب غير صحيحة."))}
