@@ -22,7 +22,7 @@ object Database {
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
   try {
    pool.connection.use{connection->
-    val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql","V3__rbac_employees_sessions.sql")
+    val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql","V3__rbac_employees_sessions.sql","V4__order_lifecycle_foundation.sql")
     val migrationTableExists=connection.prepareStatement("select to_regclass('public.schema_migrations') is not null").use{p->p.executeQuery().use{r->r.next();r.getBoolean(1)}}
     if(!migrationTableExists&&!allowSchemaMigrations){
      error("Database schema is not initialized. Back up the database, review migrations, then explicitly set ALLOW_SCHEMA_MIGRATIONS=true for the one-time initialization.")
