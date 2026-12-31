@@ -238,6 +238,8 @@ object Database {
  }
 
  @kotlinx.serialization.Serializable data class OrderResult(val orderId:String,val orderNumber:String,val totalAmount:String,val status:String,val replayed:Boolean=false)
+ @kotlinx.serialization.Serializable data class OrderListDto(val id:String,val orderNumber:String,val customerName:String?,val status:String,val totalAmount:String,val paymentStatus:String,val createdAt:String)
+ fun listOrders():List<OrderListDto> =read{c->c.createStatement().use{s->s.executeQuery("select o.id::text,o.order_number,c.full_name,o.status,o.total_amount::text,o.payment_status,o.created_at::text from orders o left join customers c on c.id=o.customer_id where o.status in ('DRAFT','CONFIRMED','CANCELLED','FULFILLED') order by o.created_at desc limit 500").use{q->buildList{while(q.next())add(OrderListDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7)))}}}}
  @kotlinx.serialization.Serializable data class OrderLineRequest(val productId:String,val quantity:Double)
  @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<OrderLineRequest>,val idempotencyKey:String)
 
