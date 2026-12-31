@@ -997,7 +997,7 @@ private fun SalesScreen() {
                             fontWeight = FontWeight.Bold)
                         Text("الإجمالي: " + money(sale.total_amount))
                         Text("المدفوع: " + money(sale.paid_amount))
-                        Text("الحالة: " + sale.status + " · " + sale.currency)
+                        Text("الحالة: " + saleStatusAr(sale.status) + " · " + sale.currency)
                         Text(sale.created_at.take(10), style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -1010,6 +1010,14 @@ private fun SalesScreen() {
 
 private fun money(value: Double): String =
     String.format(java.util.Locale.US, "%,.0f ر.ي", value)
+
+private fun saleStatusAr(status: String): String = when (status) {
+    "confirmed" -> "مؤكدة"
+    "pending_sync" -> "بانتظار المزامنة"
+    "draft" -> "مسودة"
+    "cancelled" -> "ملغاة"
+    else -> "غير معروفة"
+}
 
 
 @Composable
@@ -1096,14 +1104,16 @@ private fun CategoriesScreen() {
 private data class ReportSale(
     val total_amount: Double,
     val paid_amount: Double,
-    val created_at: String
+    val created_at: String,
+    val status: String
 )
 
 @Serializable
 private data class ReportPurchase(
     val total_amount: Double,
     val paid_amount: Double,
-    val created_at: String
+    val created_at: String,
+    val status: String
 )
 
 @Serializable
@@ -1124,9 +1134,11 @@ private fun ReportsScreen() {
     LaunchedEffect(Unit) {
         try {
             sales = SupabaseProvider.client.from("sales").select()
-                .decodeList<ReportSale>().filter { it.created_at.startsWith(month) }
+                .decodeList<ReportSale>()
+                .filter { it.created_at.startsWith(month) && it.status == "confirmed" }
             purchases = SupabaseProvider.client.from("purchases").select()
-                .decodeList<ReportPurchase>().filter { it.created_at.startsWith(month) }
+                .decodeList<ReportPurchase>()
+                .filter { it.created_at.startsWith(month) && it.status == "received" }
             expenses = SupabaseProvider.client.from("expenses").select()
                 .decodeList<ReportExpense>().filter { it.expense_date.startsWith(month) }
         } catch (e: Exception) {
