@@ -238,7 +238,8 @@ object Database {
  }
 
  @kotlinx.serialization.Serializable data class OrderResult(val orderId:String,val orderNumber:String,val totalAmount:String,val status:String,val replayed:Boolean=false)
- @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<PurchaseLineRequest>,val idempotencyKey:String)
+ @kotlinx.serialization.Serializable data class OrderLineRequest(val productId:String,val quantity:Double)
+ @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<OrderLineRequest>,val idempotencyKey:String)
 
  fun createOrder(actor:String,r:OrderCreateRequest):OrderResult=tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
@@ -301,6 +302,8 @@ object Database {
    "FULFILL"->{
     check(status=="CONFIRMED"){"لا يمكن صرف المخزون إلا لطلب مؤكد."}
     val active=c.prepareStatement("select product_id::text,quantity from stock_reservations where order_id=?::uuid and status='ACTIVE' order by product_id").use{p->p.setString(1,orderId);p.executeQuery().use{q->buildList{while(q.next())add(q.getString(1) to q.getBigDecimal(2))}}}
+    val expected=c.prepareStatement("select count(*) from order_items oi join products p on p.id=oi.product_id where oi.order_id=?::uuid and p.track_stock").use{p->p.setString(1,orderId);p.executeQuery().use{q->q.next();q.getInt(1)}}
+    check(active.size==expected){"عدد حجوزات المخزون لا يطابق أصناف الطلب؛ أوقف التجهيز وافحص البيانات."}
     for((product,qty) in active){
      val before=c.prepareStatement("select quantity,reserved_quantity from warehouse_stock where warehouse_id=?::uuid and product_id=?::uuid for update").use{p->p.setString(1,warehouse);p.setString(2,product);p.executeQuery().use{q->check(q.next()){"رصيد المخزون غير موجود."};q.getBigDecimal(1) to q.getBigDecimal(2)}}
      check(before.first>=qty&&before.second>=qty){"رصيد المخزون لا يطابق الحجز؛ أوقف العملية وافحصه."}
