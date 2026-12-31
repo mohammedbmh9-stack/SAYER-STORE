@@ -2,6 +2,7 @@ package com.sayerstore.local.ui
 
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -11,6 +12,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sayerstore.local.data.LocalApi
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -32,6 +34,7 @@ fun GuestStorefront(
     var refresh by remember { mutableIntStateOf(0) }
 
     LaunchedEffect(refresh, query, selectedCategory) {
+        if (query.isNotBlank()) delay(300)
         loading = true
         error = ""
         try {
@@ -99,9 +102,11 @@ fun GuestStorefront(
             if (categories.length() > 0) {
                 item {
                     Text("الأقسام", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = selectedCategory.isBlank(), onClick = { selectedCategory = "" }, label = { Text("الكل") })
-                        for (index in 0 until minOf(categories.length(), 5)) {
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        item {
+                            FilterChip(selected = selectedCategory.isBlank(), onClick = { selectedCategory = "" }, label = { Text("الكل") })
+                        }
+                        items(categories.length()) { index ->
                             val category = categories.optJSONObject(index) ?: JSONObject()
                             FilterChip(
                                 selected = selectedCategory == category.optString("id"),
