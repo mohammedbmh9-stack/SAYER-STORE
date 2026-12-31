@@ -16,6 +16,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Inventory
+import androidx.compose.material.icons.filled.Receipt
+import androidx.compose.material.icons.filled.People
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -121,14 +127,14 @@ private data class HomeSale(
     val created_at: String
 )
 
-private enum class HomeTab(val title: String, val icon: String) {
-    DASHBOARD("الرئيسية", "⌂"),
-    PRODUCTS("المنتجات", "▦"),
-    STOCK("المخزون", "▤"),
-    SALES("المبيعات", "د."),
-    CUSTOMERS("العملاء", "♙"),
-    PURCHASES("المشتريات", "⇧"),
-    ACCOUNTING("المصروفات", "ر.ي")
+private enum class HomeTab(val title: String, val icon: androidx.compose.ui.graphics.vector.ImageVector) {
+    DASHBOARD("الرئيسية", Icons.Filled.Home),
+    PRODUCTS("المنتجات", Icons.Filled.Inventory),
+    STOCK("المخزون", Icons.Filled.Inventory),
+    SALES("المبيعات", Icons.Filled.Receipt),
+    CUSTOMERS("العملاء", Icons.Filled.People),
+    PURCHASES("المشتريات", Icons.Filled.Receipt),
+    ACCOUNTING("المصروفات", Icons.Filled.Receipt)
 }
 
 @Composable
@@ -243,7 +249,7 @@ fun StoreApplication(onLogout: () -> Unit) {
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
-                        icon = { Text(tab.icon, style = MaterialTheme.typography.titleMedium) },
+                        icon = { Icon(tab.icon, contentDescription = tab.title) },
                         label = { Text(tab.title, maxLines = 1) }
                     )
                 }
