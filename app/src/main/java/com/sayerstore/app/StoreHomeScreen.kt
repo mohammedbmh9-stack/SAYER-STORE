@@ -368,11 +368,12 @@ private fun DashboardScreen(
                     "id", "invoice_number", "status", "total_amount",
                     "paid_amount", "currency", "created_at"
                 )).decodeList<HomeSale>()
-            saleCount = rows.size.toString()
-            salesTotal = rows.sumOf { it.total_amount }
-            collectedTotal = rows.sumOf { it.paid_amount }
-            recentSales = rows.sortedByDescending { it.created_at }.take(4)
-            dailySales = rows.groupBy { it.created_at.take(10) }
+            val confirmedRows = rows.filter { it.status == "confirmed" }
+            saleCount = confirmedRows.size.toString()
+            salesTotal = confirmedRows.sumOf { it.total_amount }
+            collectedTotal = confirmedRows.sumOf { it.paid_amount }
+            recentSales = confirmedRows.sortedByDescending { it.created_at }.take(4)
+            dailySales = confirmedRows.groupBy { it.created_at.take(10) }
                 .toSortedMap().values.map { day -> day.sumOf { it.total_amount } }.takeLast(7)
         }
         loading = false
