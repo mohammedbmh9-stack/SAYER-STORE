@@ -7,10 +7,12 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sayerstore.local.data.LocalApi
+import com.sayerstore.local.data.StoreCache
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.delay
 import org.json.JSONArray
@@ -23,7 +25,8 @@ fun GuestStorefront(
     onOwnerActivation: () -> Unit,
     onStaffLogin: () -> Unit
 ) {
-    val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    val cache = remember(context) { StoreCache(context) }
     var storeName by remember { mutableStateOf("SAYER STORE") }
     var products by remember { mutableStateOf(JSONArray()) }
     var categories by remember { mutableStateOf(JSONArray()) }
@@ -41,6 +44,7 @@ fun GuestStorefront(
             val store = api.request("GET", "/api/v1/storefront")
             check(store.ok) { store.body.optString("message", "تعذر تحميل بيانات المتجر.") }
             storeName = store.body.optString("storeName", "SAYER STORE")
+            cache.save("guest.store", store.body.toString())
             val suffix = buildList {
                 if (query.isNotBlank()) add("q=" + java.net.URLEncoder.encode(query.trim(), "UTF-8"))
                 if (selectedCategory.isNotBlank()) add("categoryId=" + java.net.URLEncoder.encode(selectedCategory, "UTF-8"))
@@ -48,11 +52,27 @@ fun GuestStorefront(
             val catalog = api.request("GET", "/api/v1/storefront/products$suffix")
             check(catalog.ok) { catalog.body.optString("message", "تعذر تحميل المنتجات.") }
             products = catalog.body.optJSONArray("items") ?: JSONArray()
+            cache.save("guest.products.${query.trim()}.${selectedCategory}", products.toString())
             val categoryReply = api.request("GET", "/api/v1/storefront/categories")
             check(categoryReply.ok) { categoryReply.body.optString("message", "تعذر تحميل الأقسام.") }
             categories = categoryReply.body.optJSONArray("items") ?: JSONArray()
+            cache.save("guest.categories", categories.toString())
         } catch (e: Exception) {
-            error = e.message ?: "تعذر الاتصال بالمتجر."
+            val cachedStore = runCatching { cache.read("guest.store") }.getOrNull()
+            val cachedProducts = runCatching { cache.read("guest.products.${query.trim()}.${selectedCategory}") }.getOrNull()
+            val cachedCategories = runCatching { cache.read("guest.categories") }.getOrNull()
+            if (cachedStore != null && cachedProducts != null) {
+                runCatching { JSONObject(cachedStore.payloadJson) }.onSuccess {
+                    storeName = it.optString("storeName", "SAYER STORE")
+                }
+                runCatching { JSONArray(cachedProducts.payloadJson) }.onSuccess { products = it }
+                if (cachedCategories != null) {
+                    runCatching { JSONArray(cachedCategories.payloadJson) }.onSuccess { categories = it }
+                }
+                error = "الخادم غير متصل؛ تُعرض آخر نسخة محفوظة من المنتجات على هذا الجهاز."
+            } else {
+                error = e.message ?: "تعذر الاتصال بالمتجر."
+            }
         } finally {
             loading = false
         }
