@@ -11,7 +11,7 @@ Last reviewed: 2026-12-31
 | Automated build workflow | VERIFIED | `.github/workflows/verify.yml` successfully compiled Android and Ktor on the current branch head. |
 | Android + database CI | VERIFIED | `.github/workflows/android-ci.yml` passed Android APK assembly, Ktor server build, and PostgreSQL 17 schema/migration smoke test on the current branch head. |
 | Local Ktor service | BUILD VERIFIED; FUNCTIONAL TESTS INCOMPLETE | Health, setup, login, employee, dashboard, product, category, warehouse, supplier, sales, purchases, expenses and summary-report routes are present. Runtime endpoint coverage and acceptance tests remain incomplete. |
-| PostgreSQL local schema | MIGRATION SMOKE TEST VERIFIED | V1–V3 migration files exist and passed the disposable PostgreSQL 17 CI schema test. Startup now refuses pending or uninitialized migrations by default. Schema changes require an explicit `ALLOW_SCHEMA_MIGRATIONS=true` opt-in after a verified backup and review; reset the setting to false after the controlled migration. |
+| PostgreSQL local schema | MIGRATION SMOKE TEST VERIFIED | V1–V3 previously passed the disposable PostgreSQL 17 CI schema test. V4 adds order lifecycle foundations (warehouse binding, checkout idempotency, active-reservation uniqueness and status history); V4 is committed but its CI execution is still pending. Startup now refuses pending or uninitialized migrations by default. Schema changes require an explicit `ALLOW_SCHEMA_MIGRATIONS=true` opt-in after a verified backup and review; reset the setting to false after the controlled migration. |
 | Supabase cloud project | LEGACY/CLOUD DATA — DO NOT USE AS LOCAL RUNTIME | Separate cloud project is ACTIVE_HEALTHY. Inspection found 21 recorded cloud migrations, 25 public tables, two active Edge Functions, and existing setup/profile/employee/warehouse/account records. No cloud schema or data was modified during this review. Preserve this project and its records until an explicit export/reconciliation plan is approved; it is not the local LAN PostgreSQL server. |
 | First owner provisioning | IMPLEMENTED IN CODE; NOT ACCEPTANCE TESTED | One-time bootstrap token, password hashing and owner session creation exist. Must be tested against a disposable PostgreSQL instance. |
 | Authentication | IN PROGRESS | JWT + server-side session check and login throttling exist. Password reset, session/device administration and full security tests remain. |
@@ -19,7 +19,7 @@ Last reviewed: 2026-12-31
 | Store identity setup | IN PROGRESS | Store name and three HEX colors are saved centrally. Store image upload/crop, complete identity retrieval and cross-device live refresh are not complete. |
 | Product/category CRUD | IN PROGRESS | Create and read flows exist. Update, archive, barcode/image management, search/filter/pagination and complete category lifecycle remain. |
 | Inventory engine | IN PROGRESS | Stock and movement schema/read routes exist. Full audited adjustments, transfers, stocktakes and concurrency/idempotency tests remain. |
-| Sales/POS | IN PROGRESS | Multi-item POS and server sale processing exist. Returns, complete order lifecycle, payment proofs and shipping remain. |
+| Sales/POS and orders | IN PROGRESS | Multi-item POS and server sale processing exist. V4 adds schema foundations for checkout idempotency, warehouse association, active reservation uniqueness and status history. Customer checkout/order creation, atomic reserve/release/consume endpoints, payment proofs and shipping are still not implemented; do not treat the schema migration as a completed workflow. |
 | Purchases/suppliers | IN PROGRESS | Multi-item purchase receiving and supplier endpoints exist. Full supplier statement/return workflows remain. |
 | Accounting | IN PROGRESS | Expense posting and sales/purchase ledger integration are represented in current source history. Full account management, reconciliations, statements and audit verification remain. |
 | Excel/CSV/PDF | NOT STARTED | No complete importer/exporter or report document pipeline verified. |
@@ -44,13 +44,14 @@ Last reviewed: 2026-12-31
 
 ## Immediate next engineering tasks
 
-1. Add the Gradle Wrapper and verify Android/Ktor build from the wrapper in CI and Code On The Go.
-2. Add automated PostgreSQL/Ktor integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting. At present, the repository contains schema and backup/restore shell integration tests, but no Kotlin unit/API test suite was found.
-3. Audit all Ktor routes for permission enforcement, validation, idempotency and consistent error responses.
-4. Complete store identity image upload and identity retrieval/synchronization.
-5. Integrate Room cache into repositories with explicit stale/offline states.
-6. Implement stock transfers, stocktakes, returns, payment proof review and shipping.
-7. Implement Excel/CSV import/export and PDF reporting.
-8. Implement WebSocket events and reconnect/polling fallback.
-9. Execute backup/restore and real multi-device LAN acceptance tests.
-10. Keep Supabase cloud records preserved and separate; create a verified export plan before considering any legacy data migration.
+1. Verify the newly added V4 migration in PostgreSQL CI, then implement and integration-test the complete order lifecycle (checkout, atomic reservation, confirm, cancel/release, fulfill/consume) before enabling customer checkout.
+2. Add the Gradle Wrapper and verify Android/Ktor build from the wrapper in CI and Code On The Go.
+3. Add automated PostgreSQL/Ktor integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting. At present, the repository contains schema and backup/restore shell integration tests, but no Kotlin unit/API test suite was found.
+4. Audit all Ktor routes for permission enforcement, validation, idempotency and consistent error responses.
+5. Complete store identity image upload and identity retrieval/synchronization.
+6. Integrate Room cache into repositories with explicit stale/offline states.
+7. Implement stock transfers, stocktakes, returns, payment proof review and shipping.
+8. Implement Excel/CSV import/export and PDF reporting.
+9. Implement WebSocket events and reconnect/polling fallback.
+10. Execute backup/restore and real multi-device LAN acceptance tests.
+11. Keep Supabase cloud records preserved and separate; create a verified export plan before considering any legacy data migration.
