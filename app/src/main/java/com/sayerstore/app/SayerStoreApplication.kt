@@ -16,7 +16,7 @@ class SayerStoreApplication : Application() {
             options.tracesSampleRate = if (BuildConfig.DEBUG) 1.0 else 0.2
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false
-            options.sendDefaultPii = false
+            options.dataCollection.userInfo = false
         }
 
         if (BuildConfig.POSTHOG_PROJECT_TOKEN.isNotBlank() && BuildConfig.POSTHOG_HOST.isNotBlank()) {
