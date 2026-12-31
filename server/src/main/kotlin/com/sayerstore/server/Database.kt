@@ -18,27 +18,43 @@ data class LocalUser(val id:String,val fullName:String,val role:String,val passw
 
 object Database {
  private lateinit var pool:HikariDataSource
- fun start(url:String,user:String,password:String){
+ fun start(url:String,user:String,password:String,allowSchemaMigrations:Boolean=false){
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
-  pool.connection.use{connection->
-   connection.autoCommit=false
-   try {
-    connection.createStatement().use{it.execute("create table if not exists schema_migrations(version varchar(40) primary key, installed_at timestamptz not null default now())")}
+  try {
+   pool.connection.use{connection->
     val migrations=listOf("V1__initial_schema.sql","V2__purchases_and_accounting.sql","V3__rbac_employees_sessions.sql")
-    for(file in migrations){
-     val version=file.substringBefore("__")
-     val applied=connection.prepareStatement("select 1 from schema_migrations where version=?").use{p->p.setString(1,version);p.executeQuery().use{it.next()}}
-     if(!applied){
-      val sql=Database::class.java.getResourceAsStream("/db/migration/"+file)!!.bufferedReader().use{it.readText()}
-      connection.createStatement().use{it.execute(sql)}
-      connection.prepareStatement("insert into schema_migrations(version) values(?)").use{p->p.setString(1,version);p.executeUpdate()}
-     }
+    val migrationTableExists=connection.prepareStatement("select to_regclass('public.schema_migrations') is not null").use{p->p.executeQuery().use{r->r.next();r.getBoolean(1)}}
+    if(!migrationTableExists&&!allowSchemaMigrations){
+     error("Database schema is not initialized. Back up the database, review migrations, then explicitly set ALLOW_SCHEMA_MIGRATIONS=true for the one-time initialization.")
     }
-    connection.commit()
-   } catch(error:Throwable) {
-    connection.rollback()
-    throw error
-   } finally {connection.autoCommit=true}
+    if(allowSchemaMigrations){
+     connection.autoCommit=false
+     try {
+      connection.createStatement().use{it.execute("create table if not exists schema_migrations(version varchar(40) primary key, installed_at timestamptz not null default now())")}
+      for(file in migrations){
+       val version=file.substringBefore("__")
+       val applied=connection.prepareStatement("select 1 from schema_migrations where version=?").use{p->p.setString(1,version);p.executeQuery().use{it.next()}}
+       if(!applied){
+        val sql=Database::class.java.getResourceAsStream("/db/migration/"+file)?.bufferedReader()?.use{it.readText()} ?: error("Missing migration resource: "+file)
+        connection.createStatement().use{it.execute(sql)}
+        connection.prepareStatement("insert into schema_migrations(version) values(?)").use{p->p.setString(1,version);p.executeUpdate()}
+       }
+      }
+      connection.commit()
+     } catch(error:Throwable) {
+      connection.rollback()
+      throw error
+     } finally {connection.autoCommit=true}
+    } else {
+     val missing=migrations.map{it.substringBefore("__")}.filterNot{version->
+      connection.prepareStatement("select 1 from schema_migrations where version=?").use{p->p.setString(1,version);p.executeQuery().use{it.next()}}
+     }
+     check(missing.isEmpty()){"Database migrations are pending: "+missing.joinToString(", ")+". Back up and review before explicitly enabling migrations."}
+    }
+   }
+  } catch(error:Throwable) {
+   pool.close()
+   throw error
   }
  }
  private fun <T> read(block:(Connection)->T):T=pool.connection.use(block)
