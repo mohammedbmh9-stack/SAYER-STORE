@@ -117,7 +117,7 @@ private fun AuthenticationGate() {
     var creatingAccount by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var signedIn by remember { mutableStateOf(false) }
-    var guestMode by remember { mutableStateOf(false) }
+    var guestMode by remember { mutableStateOf(true) }
     var message by remember { mutableStateOf<String?>(null) }
     var messageIsError by remember { mutableStateOf(false) }
 
@@ -127,7 +127,7 @@ private fun AuthenticationGate() {
     }
 
     if (guestMode) {
-        CustomerPortalScreen(onLogout = { guestMode = false }, isGuest = true)
+        CustomerPortalScreen(onLogout = { guestMode = false; accessType = AccessType.OWNER; message = null }, isGuest = true)
         return
     }
 
