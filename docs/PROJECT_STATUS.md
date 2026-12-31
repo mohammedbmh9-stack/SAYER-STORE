@@ -1,17 +1,19 @@
 # SAYER STORE Local — Project Status
 
-Last reviewed: 2026-12-30
+Last reviewed: 2026-12-31
 
 ## Evidence-based status
 
 | Area | State | Evidence / next work |
 |---|---|---|
-| Native Android project | IN PROGRESS | Kotlin + Jetpack Compose project files are present. A full Android build has not yet been verified for the current branch head. |
-| Gradle build entry point | BLOCKED | No `gradlew` or `gradle/wrapper/gradle-wrapper.properties` was found on the inspected branch. Add a checked-in Gradle Wrapper before treating Code On The Go import/build as ready. |
-| Automated build workflow | ADDED — NOT VERIFIED | `.github/workflows/verify.yml` was added to compile Android and Ktor. GitHub returned no workflow run for the new commit at review time. |
-| Local Ktor service | IN PROGRESS | Health, setup, login, employee, dashboard, product, category, warehouse, supplier, sales, purchases, expenses and summary-report routes are present. Endpoint coverage and runtime tests remain incomplete. |
-| PostgreSQL schema | IN PROGRESS | V1–V3 migration files exist. Startup currently applies pending migrations automatically; production rollout must use a deliberate backup/restore and migration procedure. |
-| First owner provisioning | IMPLEMENTED IN CODE | One-time bootstrap token, password hashing and owner session creation exist. Must be tested against a disposable PostgreSQL instance. |
+| Native Android project | BUILD VERIFIED | Kotlin + Jetpack Compose project is present. GitHub Actions run for commit 306dda20c00fda36a02bd76c99ec77dfad581a37 successfully completed `:app:assembleDebug`. This is a CI build, not a physical-device acceptance test. |
+| Gradle build entry point | BLOCKED FOR LOCAL IDE IMPORT | No `gradlew` or `gradle/wrapper/gradle-wrapper.properties` was found on the inspected branch. CI installs Gradle 8.13 directly, so CI success does not prove Code On The Go can build the project. Add and verify a checked-in Gradle Wrapper. |
+| Automated build workflow | VERIFIED | `.github/workflows/verify.yml` successfully compiled Android and Ktor on the current branch head. |
+| Android + database CI | VERIFIED | `.github/workflows/android-ci.yml` passed Android APK assembly, Ktor server build, and PostgreSQL 17 schema/migration smoke test on the current branch head. |
+| Local Ktor service | BUILD VERIFIED; FUNCTIONAL TESTS INCOMPLETE | Health, setup, login, employee, dashboard, product, category, warehouse, supplier, sales, purchases, expenses and summary-report routes are present. Runtime endpoint coverage and acceptance tests remain incomplete. |
+| PostgreSQL local schema | MIGRATION SMOKE TEST VERIFIED | V1–V3 migration files exist and passed the disposable PostgreSQL 17 CI schema test. Startup currently applies pending migrations automatically; production rollout must use a deliberate backup/restore and migration procedure. |
+| Supabase cloud project | LEGACY/CLOUD DATA — DO NOT USE AS LOCAL RUNTIME | Separate cloud project is ACTIVE_HEALTHY. Inspection found 21 recorded cloud migrations, 25 public tables, two active Edge Functions, and existing setup/profile/employee/warehouse/account records. No cloud schema or data was modified during this review. Preserve this project and its records until an explicit export/reconciliation plan is approved; it is not the local LAN PostgreSQL server. |
+| First owner provisioning | IMPLEMENTED IN CODE; NOT ACCEPTANCE TESTED | One-time bootstrap token, password hashing and owner session creation exist. Must be tested against a disposable PostgreSQL instance. |
 | Authentication | IN PROGRESS | JWT + server-side session check and login throttling exist. Password reset, session/device administration and full security tests remain. |
 | Authorization/RBAC | IN PROGRESS | Permission catalog and role checks exist for several routes. Audit every endpoint and protect owner/admin escalation and self-lockout cases. |
 | Store identity setup | IN PROGRESS | Store name and three HEX colors are saved centrally. Store image upload/crop, complete identity retrieval and cross-device live refresh are not complete. |
@@ -26,11 +28,15 @@ Last reviewed: 2026-12-30
 | Backup/restore | IN PROGRESS | Scripts exist in the repository. Restore must be tested on disposable data and documented with verified output. |
 | LAN HTTPS | BLOCKED | Private CA/server certificate provisioning and trust installation have not been tested on real Android devices. |
 | Real device / multi-device tests | BLOCKED | Requires a running local server, PostgreSQL host, LAN and physical devices. |
+| Replit workspace | NOT VERIFIED | The connected Replit Agent did not return an inspection response after two attempts. Do not assume it is synchronized with this native Android repository or use it to replace the Android source with a web/Expo project. |
 
 ## Safety and release gates
 
 - No Firebase dependency is part of the intended local-network architecture.
 - Do not connect Android directly to PostgreSQL.
+- Do not use the Supabase cloud project as the local-network production database.
+- Do not delete, reset, migrate, or overwrite the existing Supabase cloud project or its data as part of the local rebuild.
+- Do not treat successful compilation or schema smoke tests as proof that business workflows are functionally complete.
 - Do not mark a requirement TESTED without a reproducible test and evidence.
 - Do not deploy migrations to a store database without a verified backup and restore plan.
 - Do not publish an APK as release-ready until the current source builds, the critical workflows pass, and LAN TLS is verified.
@@ -38,7 +44,7 @@ Last reviewed: 2026-12-30
 
 ## Immediate next engineering tasks
 
-1. Add the Gradle Wrapper and verify the Android/Ktor build in CI.
+1. Add the Gradle Wrapper and verify Android/Ktor build from the wrapper in CI and Code On The Go.
 2. Add automated PostgreSQL integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting.
 3. Audit all Ktor routes for permission enforcement, validation, idempotency and consistent error responses.
 4. Complete store identity image upload and identity retrieval/synchronization.
@@ -47,3 +53,4 @@ Last reviewed: 2026-12-30
 7. Implement Excel/CSV import/export and PDF reporting.
 8. Implement WebSocket events and reconnect/polling fallback.
 9. Execute backup/restore and real multi-device LAN acceptance tests.
+10. Keep Supabase cloud records preserved and separate; create a verified export plan before considering any legacy data migration.
