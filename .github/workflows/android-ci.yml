@@ -81,6 +81,12 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: test-only-password
         run: bash scripts/test-schema.sh
+      - name: Verify employee role-change session revocation
+        env:
+          POSTGRES_DB: sayer_store
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        run: bash scripts/test-role-session-revocation.sh
       - name: Verify PostgreSQL backup and restore in an isolated database
         env:
           POSTGRES_DB: sayer_store
