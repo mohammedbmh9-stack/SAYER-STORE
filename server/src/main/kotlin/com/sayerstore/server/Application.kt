@@ -130,14 +130,22 @@ fun Application.module() {
     if(!call.hasPermission("orders.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إنشاء الطلبات."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
     val r=call.receive<Database.OrderCreateRequest>()
-    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length !in 16..160||r.items.any{!it.quantity.isFinite()||it.quantity<=0}||!r.discountAmount.isFinite()||!r.shippingAmount.isFinite()){
-     call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والخصم والشحن ومفتاح العملية."));return@post
+    val validUuid:(String)->Boolean={value->runCatching{java.util.UUID.fromString(value)}.isSuccess}
+    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.isBlank()||r.idempotencyKey.length !in 16..160||
+       !validUuid(r.warehouseId)||(r.customerId!=null&&!validUuid(r.customerId))||
+       r.items.any{!validUuid(it.productId)||!it.quantity.isFinite()||it.quantity<=0||it.quantity>999999999999999.0}||
+       !r.discountAmount.isFinite()||r.discountAmount<0||r.discountAmount>9999999999999999.0||
+       !r.shippingAmount.isFinite()||r.shippingAmount<0||r.shippingAmount>9999999999999999.0||
+       (r.notes?.length?:0)>2000){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من معرفات المخزن والعميل والمنتجات، والكميات والمبالغ ومفتاح العملية."));return@post
     }
-    call.respond(HttpStatusCode.Created,Database.createOrder(principal.payload.subject,r))
+    val result=Database.createOrder(principal.payload.subject,r)
+    call.respond(if(result.replayed)HttpStatusCode.OK else HttpStatusCode.Created,result)
    }
    post("/api/v1/orders/{id}/confirm"){
     if(!call.hasPermission("orders.confirm")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تأكيد الطلبات."));return@post}
     val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    if(runCatching{java.util.UUID.fromString(id)}.isFailure){call.respond(HttpStatusCode.BadRequest,ApiMessage("معرف الطلب غير صحيح."));return@post}
     call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"CONFIRM"))
    }
    post("/api/v1/orders/{id}/cancel"){
