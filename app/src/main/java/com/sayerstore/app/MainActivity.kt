@@ -59,6 +59,25 @@ private enum class AccessType(val title: String) {
     CUSTOMER("العميل")
 }
 
+private fun friendlyAuthError(error: Throwable): String {
+    val raw = error.message.orEmpty()
+    val normalized = raw.lowercase()
+    return when {
+        "invalid_credentials" in normalized || "invalid login credentials" in normalized ->
+            "بيانات الدخول غير صحيحة. تحقق من البريد الإلكتروني وكلمة المرور."
+        "over_email_send_rate_limit" in normalized || "rate limit" in normalized ->
+            "تم تجاوز الحد المؤقت لإرسال الرسائل. انتظر قليلاً ثم أعد المحاولة."
+        "email_not_confirmed" in normalized ->
+            "يرجى تأكيد بريدك الإلكتروني قبل تسجيل الدخول."
+        "network" in normalized || "timeout" in normalized || "connection" in normalized ->
+            "تعذر الاتصال بالخدمة. تحقق من الإنترنت ثم أعد المحاولة."
+        raw.any { it in '\\u0600'..'\\u06FF' } ->
+            raw
+        else ->
+            "تعذر إكمال العملية حالياً. تحقق من البيانات والاتصال ثم أعد المحاولة."
+    }
+}
+
 @Serializable
 private data class LoginProfile(
     val id: String,
@@ -309,7 +328,7 @@ private fun AuthenticationGate() {
                         }
                     } catch (error: Exception) {
                         runCatching { SupabaseProvider.client.auth.signOut() }
-                        showMessage(error.message ?: "تعذر إكمال العملية. تحقق من البيانات والاتصال.", true)
+                        showMessage(friendlyAuthError(error), true)
                     } finally {
                         busy = false
                     }
@@ -351,7 +370,7 @@ private fun AuthenticationGate() {
                         SupabaseProvider.client.auth.resetPasswordForEmail(email)
                         showMessage("إذا كان البريد مسجلاً، ستصلك رسالة إعادة تعيين كلمة المرور.")
                     } catch (error: Exception) {
-                        showMessage(error.message ?: "تعذر إرسال طلب إعادة التعيين.", true)
+                        showMessage(friendlyAuthError(error), true)
                     } finally { busy = false }
                 }
             }
