@@ -16,6 +16,7 @@ SQL
 )
 
 "${PSQL[@]}" -v actor="$ACTOR" -v warehouse="$WAREHOUSE" -v product="$PRODUCT" -v oa="$ORDER_A" -v ob="$ORDER_B" -v oc="$ORDER_C" <<'SQL'
+SELECT set_config('sayer.actor', :'actor', false),set_config('sayer.warehouse', :'warehouse', false),set_config('sayer.product', :'product', false),set_config('sayer.oa', :'oa', false),set_config('sayer.ob', :'ob', false),set_config('sayer.oc', :'oc', false);
 INSERT INTO app_users(id,full_name,email,password_hash,role_code)
 VALUES (:'actor'::uuid,'Order lifecycle test','order-test-'||:'actor'||'@example.invalid','test-only-hash','SUPER_ADMIN');
 INSERT INTO warehouses(id,code,name,is_default) VALUES (:'warehouse'::uuid,'TEST-'||left(:'warehouse',8),'Order test warehouse',false);
@@ -23,8 +24,6 @@ INSERT INTO products(id,sku,name,sale_price,cost_price,track_stock)
 VALUES (:'product'::uuid,'TEST-'||left(:'product',8),'Order test item',10,5,true);
 INSERT INTO warehouse_stock(warehouse_id,product_id,quantity,reserved_quantity)
 VALUES (:'warehouse'::uuid,:'product'::uuid,5,0);
-
--- Creating orders and their lines must not change physical or reserved stock.
 INSERT INTO orders(id,order_number,warehouse_id,idempotency_key,status,payment_status,currency,subtotal,total_amount,created_by)
 VALUES
  (:'oa'::uuid,'TEST-ORD-'||left(:'oa',8),:'warehouse'::uuid,'test-order-'||:'oa','DRAFT','UNPAID','YER',40,40,:'actor'::uuid),
@@ -34,26 +33,32 @@ INSERT INTO order_items(order_id,product_id,product_name_snapshot,sku_snapshot,q
 VALUES (:'oa'::uuid,:'product'::uuid,'Order test item','TEST',4,10,5,40),
        (:'ob'::uuid,:'product'::uuid,'Order test item','TEST',4,10,5,40),
        (:'oc'::uuid,:'product'::uuid,'Order test item','TEST',3,10,5,30);
-DO $$ BEGIN
- IF (SELECT quantity FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid) <> 5
+DO $$
+BEGIN
+ IF (SELECT quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid) <> 5
  THEN RAISE EXCEPTION 'Order creation unexpectedly changed physical stock'; END IF;
- IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid) <> 0
+ IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid) <> 0
  THEN RAISE EXCEPTION 'Order creation unexpectedly reserved stock'; END IF;
 END $$;
 SQL
 
 cat >"$TMP_DIR/reserve.sql" <<'SQL'
+SELECT set_config('sayer.warehouse', :'warehouse', false),set_config('sayer.product', :'product', false),set_config('sayer.order', :'order_id', false);
 BEGIN;
-UPDATE warehouse_stock
-SET reserved_quantity=reserved_quantity+4,updated_at=now()
-WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid
-  AND quantity-reserved_quantity>=4;
-DO $$ BEGIN
- IF NOT FOUND THEN RAISE EXCEPTION 'Insufficient stock for reservation'; END IF;
+DO $$
+DECLARE v_rows integer;
+BEGIN
+ UPDATE warehouse_stock
+ SET reserved_quantity=reserved_quantity+4,updated_at=now()
+ WHERE warehouse_id=current_setting('sayer.warehouse')::uuid
+   AND product_id=current_setting('sayer.product')::uuid
+   AND quantity-reserved_quantity>=4;
+ GET DIAGNOSTICS v_rows=ROW_COUNT;
+ IF v_rows<>1 THEN RAISE EXCEPTION 'Insufficient stock for reservation'; END IF;
+ INSERT INTO stock_reservations(order_id,warehouse_id,product_id,quantity,status)
+ VALUES (current_setting('sayer.order')::uuid,current_setting('sayer.warehouse')::uuid,current_setting('sayer.product')::uuid,4,'ACTIVE');
+ UPDATE orders SET status='CONFIRMED',updated_at=now() WHERE id=current_setting('sayer.order')::uuid;
 END $$;
-INSERT INTO stock_reservations(order_id,warehouse_id,product_id,quantity,status)
-VALUES (:'order_id'::uuid,:'warehouse'::uuid,:'product'::uuid,4,'ACTIVE');
-UPDATE orders SET status='CONFIRMED',updated_at=now() WHERE id=:'order_id'::uuid;
 COMMIT;
 SQL
 set +e
@@ -70,45 +75,73 @@ if [[ "$STATUS_A" -eq "$STATUS_B" ]]; then
  exit 1
 fi
 if [[ "$STATUS_A" -eq 0 ]]; then WINNER="$ORDER_A"; else WINNER="$ORDER_B"; fi
-"${PSQL[@]}" -v warehouse="$WAREHOUSE" -v product="$PRODUCT" -v winner="$WINNER" <<'SQL'
+
+"${PSQL[@]}" -v actor="$ACTOR" -v warehouse="$WAREHOUSE" -v product="$PRODUCT" -v winner="$WINNER" -v oc="$ORDER_C" <<'SQL'
+SELECT set_config('sayer.actor', :'actor', false),set_config('sayer.warehouse', :'warehouse', false),set_config('sayer.product', :'product', false),set_config('sayer.winner', :'winner', false),set_config('sayer.oc', :'oc', false);
 DO $$
-DECLARE v_reserved numeric;
 BEGIN
- SELECT reserved_quantity INTO v_reserved FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid;
- IF v_reserved<>4 THEN RAISE EXCEPTION 'Concurrent reservation invariant failed: reserved % expected 4',v_reserved; END IF;
- IF (SELECT count(*) FROM stock_reservations WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid AND status='ACTIVE')<>1
+ IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid)<>4
+ THEN RAISE EXCEPTION 'Concurrent reservation invariant failed'; END IF;
+ IF (SELECT count(*) FROM stock_reservations WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid AND status='ACTIVE')<>1
  THEN RAISE EXCEPTION 'Expected exactly one active reservation'; END IF;
 END $$;
+
 -- Cancel the winning order and release its reservation.
-UPDATE warehouse_stock SET reserved_quantity=reserved_quantity-4
-WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid AND reserved_quantity>=4;
-UPDATE stock_reservations SET status='RELEASED' WHERE order_id=:'winner'::uuid AND status='ACTIVE';
-UPDATE orders SET status='CANCELLED' WHERE id=:'winner'::uuid;
-DO $$ BEGIN
- IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid)<>0
+DO $$
+DECLARE v_rows integer;
+BEGIN
+ UPDATE warehouse_stock SET reserved_quantity=reserved_quantity-4
+ WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid AND reserved_quantity>=4;
+ GET DIAGNOSTICS v_rows=ROW_COUNT;
+ IF v_rows<>1 THEN RAISE EXCEPTION 'Cancellation could not release reservation'; END IF;
+ UPDATE stock_reservations SET status='RELEASED' WHERE order_id=current_setting('sayer.winner')::uuid AND status='ACTIVE';
+ UPDATE orders SET status='CANCELLED' WHERE id=current_setting('sayer.winner')::uuid;
+END $$;
+DO $$
+BEGIN
+ IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid)<>0
  THEN RAISE EXCEPTION 'Cancellation did not release stock'; END IF;
 END $$;
 
 -- Confirm and fulfill a fresh order: consume reservation and reduce physical stock once.
-UPDATE warehouse_stock SET reserved_quantity=reserved_quantity+3
-WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid AND quantity-reserved_quantity>=3;
-INSERT INTO stock_reservations(order_id,warehouse_id,product_id,quantity,status)
-VALUES (:'oc'::uuid,:'warehouse'::uuid,:'product'::uuid,3,'ACTIVE');
-UPDATE orders SET status='CONFIRMED' WHERE id=:'oc'::uuid;
-UPDATE warehouse_stock SET quantity=quantity-3,reserved_quantity=reserved_quantity-3
-WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid AND quantity>=3 AND reserved_quantity>=3;
-INSERT INTO stock_movements(warehouse_id,product_id,movement_type,quantity_delta,quantity_before,quantity_after,reference_type,reference_id,idempotency_key,notes,created_by)
-VALUES (:'warehouse'::uuid,:'product'::uuid,'ORDER_FULFILL',-3,5,2,'ORDER',:'oc'::uuid,'TEST-FULFILL-'||:'oc','Order lifecycle integration test',:'actor'::uuid);
-UPDATE stock_reservations SET status='CONSUMED' WHERE order_id=:'oc'::uuid AND status='ACTIVE';
-UPDATE orders SET status='FULFILLED' WHERE id=:'oc'::uuid;
-DO $$ BEGIN
- IF (SELECT quantity FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid)<>2
+DO $$
+DECLARE v_rows integer;
+BEGIN
+ UPDATE warehouse_stock SET reserved_quantity=reserved_quantity+3
+ WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid AND quantity-reserved_quantity>=3;
+ GET DIAGNOSTICS v_rows=ROW_COUNT;
+ IF v_rows<>1 THEN RAISE EXCEPTION 'Could not reserve stock for fulfillment test'; END IF;
+ INSERT INTO stock_reservations(order_id,warehouse_id,product_id,quantity,status)
+ VALUES (current_setting('sayer.oc')::uuid,current_setting('sayer.warehouse')::uuid,current_setting('sayer.product')::uuid,3,'ACTIVE');
+ UPDATE orders SET status='CONFIRMED' WHERE id=current_setting('sayer.oc')::uuid;
+ UPDATE warehouse_stock SET quantity=quantity-3,reserved_quantity=reserved_quantity-3
+ WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid AND quantity>=3 AND reserved_quantity>=3;
+ GET DIAGNOSTICS v_rows=ROW_COUNT;
+ IF v_rows<>1 THEN RAISE EXCEPTION 'Could not consume reserved stock'; END IF;
+ INSERT INTO stock_movements(warehouse_id,product_id,movement_type,quantity_delta,quantity_before,quantity_after,reference_type,reference_id,idempotency_key,notes,created_by)
+ VALUES (current_setting('sayer.warehouse')::uuid,current_setting('sayer.product')::uuid,'ORDER_FULFILL',-3,5,2,'ORDER',current_setting('sayer.oc')::uuid,'TEST-FULFILL-'||current_setting('sayer.oc'),'Order lifecycle integration test',current_setting('sayer.actor')::uuid);
+ UPDATE stock_reservations SET status='CONSUMED' WHERE order_id=current_setting('sayer.oc')::uuid AND status='ACTIVE';
+ UPDATE orders SET status='FULFILLED' WHERE id=current_setting('sayer.oc')::uuid;
+END $$;
+DO $$
+BEGIN
+ IF (SELECT quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid)<>2
  THEN RAISE EXCEPTION 'Fulfillment did not deduct physical stock exactly once'; END IF;
- IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=:'warehouse'::uuid AND product_id=:'product'::uuid)<>0
+ IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid)<>0
  THEN RAISE EXCEPTION 'Fulfillment left a reservation active'; END IF;
- IF (SELECT status FROM stock_reservations WHERE order_id=:'oc'::uuid) <> 'CONSUMED'
+ IF (SELECT status FROM stock_reservations WHERE order_id=current_setting('sayer.oc')::uuid) <> 'CONSUMED'
  THEN RAISE EXCEPTION 'Fulfillment reservation status is not CONSUMED'; END IF;
 END $$;
+
+-- Remove the isolated fixture so the CI database remains clean for later checks.
+DELETE FROM stock_movements WHERE reference_id IN (current_setting('sayer.winner')::uuid,current_setting('sayer.oc')::uuid);
+DELETE FROM stock_reservations WHERE order_id IN (current_setting('sayer.winner')::uuid,current_setting('sayer.oc')::uuid);
+DELETE FROM order_items WHERE order_id IN (current_setting('sayer.oa')::uuid,current_setting('sayer.ob')::uuid,current_setting('sayer.oc')::uuid);
+DELETE FROM orders WHERE id IN (current_setting('sayer.oa')::uuid,current_setting('sayer.ob')::uuid,current_setting('sayer.oc')::uuid);
+DELETE FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid;
+DELETE FROM products WHERE id=current_setting('sayer.product')::uuid;
+DELETE FROM warehouses WHERE id=current_setting('sayer.warehouse')::uuid;
+DELETE FROM app_users WHERE id=current_setting('sayer.actor')::uuid;
 SQL
 
 echo "PostgreSQL order stock integration test passed: creation neutrality, concurrent reservation, cancellation release and fulfillment consumption."
