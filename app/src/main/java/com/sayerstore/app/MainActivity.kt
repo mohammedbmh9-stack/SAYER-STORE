@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
 import com.sayerstore.app.data.sync.StoreSyncScheduler
+import com.sayerstore.app.ui.components.BmhBrandLockup
 import com.sayerstore.app.ui.theme.SayerStoreTheme
 import io.github.jan.supabase.auth.auth
 import io.github.jan.supabase.auth.providers.builtin.Email
@@ -156,12 +157,7 @@ private fun AuthenticationGate() {
                     verticalArrangement = Arrangement.spacedBy(10.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text(
-                        "BMH  •  عالم الولاعات",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.tertiary,
-                        fontWeight = FontWeight.Bold
-                    )
+                    BmhBrandLockup()
                     Text("SAYER STORE", style = MaterialTheme.typography.headlineLarge, fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface)
                     Text("إدارة متجرك والتسوق من مكان واحد", style = MaterialTheme.typography.titleMedium,
