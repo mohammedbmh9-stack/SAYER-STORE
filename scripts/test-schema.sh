@@ -20,7 +20,8 @@ done
 for migration in \
   server/src/main/resources/db/migration/V1__initial_schema.sql \
   server/src/main/resources/db/migration/V2__purchases_and_accounting.sql \
-  server/src/main/resources/db/migration/V3__rbac_employees_sessions.sql; do
+  server/src/main/resources/db/migration/V3__rbac_employees_sessions.sql \
+  server/src/main/resources/db/migration/V4__order_lifecycle_foundation.sql; do
   "${PSQL[@]}" -f "$migration"
 done
 
