@@ -92,7 +92,6 @@ private data class LoginProfile(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        StoreSyncScheduler.enqueue(this)
         setContent {
             SayerStoreTheme {
                 CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {
@@ -101,6 +100,10 @@ class MainActivity : ComponentActivity() {
                     }
                 }
             }
+        }
+        // Never let background sync initialization delay or prevent the first UI frame.
+        window.decorView.post {
+            runCatching { StoreSyncScheduler.enqueue(applicationContext) }
         }
     }
 }
