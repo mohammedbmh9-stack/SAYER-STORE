@@ -55,9 +55,9 @@ private enum class Section(val title:String) {
  var storePhone by remember{mutableStateOf("")}
  var storeAddress by remember{mutableStateOf("")}
  var storeCity by remember{mutableStateOf("")}
- var primaryColor by remember{mutableStateOf("#315ED5")}
- var secondaryColor by remember{mutableStateOf("#0E9E9A")}
- var accentColor by remember{mutableStateOf("#FF9F43")}
+ var primaryColor by remember{mutableStateOf("#0158A6")}
+ var secondaryColor by remember{mutableStateOf("#003B78")}
+ var accentColor by remember{mutableStateOf("#F15206")}
  var busy by remember{mutableStateOf(false)}
  var message by remember{mutableStateOf("")}
  var summary by remember{mutableStateOf(JSONObject())}
