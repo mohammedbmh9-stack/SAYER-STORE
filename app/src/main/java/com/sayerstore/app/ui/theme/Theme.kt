@@ -14,7 +14,7 @@ import androidx.compose.ui.unit.dp
  * and restrained orange highlights, matching the supplied 45-second reference.
  */
 private val BmhColorScheme = darkColorScheme(
-    primary = Color(0xFF1476D4),
+    primary = Color(0xFF0158A6),
     onPrimary = Color(0xFFFFFFFF),
     primaryContainer = Color(0xFF123F70),
     onPrimaryContainer = Color(0xFFD8E9FF),
@@ -47,7 +47,7 @@ private val BmhColorScheme = darkColorScheme(
 
     inverseSurface = Color(0xFFEAF2FC),
     inverseOnSurface = Color(0xFF142235),
-    inversePrimary = Color(0xFF0158A6),
+    inversePrimary = Color(0xFF4B9CE8),
 
     scrim = Color(0x99030A14)
 )
