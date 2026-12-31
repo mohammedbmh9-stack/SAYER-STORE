@@ -25,7 +25,7 @@ Last reviewed: 2026-12-31
 | Excel/CSV/PDF | NOT STARTED | No complete importer/exporter or report document pipeline verified. |
 | Room cache | IN PROGRESS | Generic resource cache database exists. It is not yet integrated as a consistent offline repository for all screens. |
 | WebSocket notifications | NOT STARTED | Not implemented in the inspected application source. |
-| Backup/restore | IN PROGRESS | Scripts exist in the repository. Restore must be tested on disposable data and documented with verified output. |
+| Backup/restore | INTEGRATION TEST ADDED; CI PENDING | `scripts/test-backup-restore.sh` now creates a custom-format PostgreSQL dump, restores it into a strictly named disposable database, compares table counts and checks seeded ledger accounts. `scripts/restore.sh` validates the archive and checksum before downtime, stops API writes, creates a verified pre-restore backup, and leaves API stopped if destructive restore fails. The new CI run has not completed yet; no production restore has been run. |
 | LAN HTTPS | BLOCKED | Private CA/server certificate provisioning and trust installation have not been tested on real Android devices. |
 | Real device / multi-device tests | BLOCKED | Requires a running local server, PostgreSQL host, LAN and physical devices. |
 | Replit workspace | NOT VERIFIED | The connected Replit Agent did not return an inspection response after two attempts. Do not assume it is synchronized with this native Android repository or use it to replace the Android source with a web/Expo project. |
@@ -45,7 +45,7 @@ Last reviewed: 2026-12-31
 ## Immediate next engineering tasks
 
 1. Add the Gradle Wrapper and verify Android/Ktor build from the wrapper in CI and Code On The Go.
-2. Add automated PostgreSQL integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting.
+2. Add automated PostgreSQL/Ktor integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting. At present, the repository contains schema and backup/restore shell integration tests, but no Kotlin unit/API test suite was found.
 3. Audit all Ktor routes for permission enforcement, validation, idempotency and consistent error responses.
 4. Complete store identity image upload and identity retrieval/synchronization.
 5. Integrate Room cache into repositories with explicit stale/offline states.
