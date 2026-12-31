@@ -232,10 +232,12 @@ fun StoreApplication(onLogout: () -> Unit) {
     Scaffold(
         bottomBar = {
             NavigationBar {
-                HomeTab.values().filter {
-                    (it != HomeTab.PURCHASES || canManagePurchases) &&
-                        (it != HomeTab.ACCOUNTING || canManageAccounting)
-                }.forEach { tab ->
+                listOf(
+                    HomeTab.DASHBOARD,
+                    HomeTab.PRODUCTS,
+                    HomeTab.SALES,
+                    HomeTab.CUSTOMERS
+                ).forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
                         onClick = { selectedTab = tab },
