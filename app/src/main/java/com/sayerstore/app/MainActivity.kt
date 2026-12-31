@@ -72,10 +72,12 @@ private fun friendlyAuthError(error: Throwable): String {
             "يرجى تأكيد بريدك الإلكتروني قبل تسجيل الدخول."
         "network" in normalized || "timeout" in normalized || "connection" in normalized ->
             "تعذر الاتصال بالخدمة. تحقق من الإنترنت ثم أعد المحاولة."
-        raw.any { it.code in 0x0600..0x06FF } ->
-            raw
+        "user not found" in normalized ->
+            "لا يوجد حساب مرتبط بهذا البريد الإلكتروني. تحقق من البريد أو أنشئ الحساب."
+        "too many requests" in normalized ->
+            "محاولات كثيرة خلال وقت قصير. انتظر قليلاً ثم أعد المحاولة."
         else ->
-            "تعذر إكمال العملية حالياً. تحقق من البيانات والاتصال ثم أعد المحاولة."
+            "تعذر إكمال العملية حالياً. لم نتمكن من تسجيل الدخول. تحقق من البيانات أو أعد تعيين كلمة المرور."
     }
 }
 
