@@ -33,6 +33,8 @@ android {
 
         buildConfigField("String", "SUPABASE_URL", "\"${localSetting("SUPABASE_URL", "https://stpiyeooxqwdsmcvuwyo.supabase.co")}\"")
         buildConfigField("String", "SUPABASE_PUBLISHABLE_KEY", "\"${localSetting("SUPABASE_PUBLISHABLE_KEY", "sb_publishable_QLEkA5Oq6hudsRzPl6H7RA_yA8EDYNE")}\"")
+        buildConfigField("String", "POSTHOG_PROJECT_TOKEN", "\"${localSetting("POSTHOG_PROJECT_TOKEN", "")}\"")
+        buildConfigField("String", "POSTHOG_HOST", "\"${localSetting("POSTHOG_HOST", "")}\"")
     }
 
     buildFeatures {
@@ -82,6 +84,7 @@ dependencies {
     implementation(libs.supabase.functions)
     implementation(libs.ktor.client.android)
     implementation("io.sentry:sentry-android:8.69.1")
+    implementation("com.posthog:posthog-android:4.3.6")
 
     debugImplementation(libs.androidx.compose.ui.tooling)
 }
