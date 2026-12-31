@@ -1,6 +1,9 @@
 package com.sayerstore.app
 
 import android.app.Application
+import com.posthog.PostHog
+import com.posthog.android.PostHogAndroid
+import com.posthog.android.PostHogAndroidConfig
 import io.sentry.android.core.SentryAndroid
 
 class SayerStoreApplication : Application() {
@@ -14,6 +17,15 @@ class SayerStoreApplication : Application() {
             options.isAttachScreenshot = false
             options.isAttachViewHierarchy = false
             options.sendDefaultPii = false
+        }
+
+        if (BuildConfig.POSTHOG_PROJECT_TOKEN.isNotBlank() && BuildConfig.POSTHOG_HOST.isNotBlank()) {
+            val config = PostHogAndroidConfig(
+                BuildConfig.POSTHOG_PROJECT_TOKEN,
+                host = BuildConfig.POSTHOG_HOST
+            )
+            PostHogAndroid.setup(this, config)
+            PostHog.capture("sayer_store_monitoring_initialized")
         }
     }
 }
