@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.Receipt
 import androidx.compose.material.icons.filled.People
+import androidx.compose.material.icons.filled.MoreHoriz
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -134,7 +135,8 @@ private enum class HomeTab(val title: String, val icon: androidx.compose.ui.grap
     SALES("المبيعات", Icons.Filled.Receipt),
     CUSTOMERS("العملاء", Icons.Filled.People),
     PURCHASES("المشتريات", Icons.Filled.Receipt),
-    ACCOUNTING("المصروفات", Icons.Filled.Receipt)
+    ACCOUNTING("المصروفات", Icons.Filled.Receipt),
+    MORE("المزيد", Icons.Filled.MoreHoriz)
 }
 
 @Composable
@@ -244,7 +246,8 @@ fun StoreApplication(onLogout: () -> Unit) {
                     HomeTab.DASHBOARD,
                     HomeTab.PRODUCTS,
                     HomeTab.SALES,
-                    HomeTab.CUSTOMERS
+                    HomeTab.STOCK,
+                    HomeTab.MORE
                 ).forEach { tab ->
                     NavigationBarItem(
                         selected = selectedTab == tab,
@@ -299,6 +302,21 @@ fun StoreApplication(onLogout: () -> Unit) {
                 HomeTab.CUSTOMERS -> CustomersScreen()
                 HomeTab.PURCHASES -> PurchaseManagementScreen()
                 HomeTab.ACCOUNTING -> ExpensesScreen()
+                HomeTab.MORE -> MoreManagementScreen(
+                    onCustomers = { selectedTab = HomeTab.CUSTOMERS },
+                    onPurchases = { selectedTab = HomeTab.PURCHASES },
+                    onAccounting = { selectedTab = HomeTab.ACCOUNTING },
+                    onCategories = { showCategories = true },
+                    onReports = { showReports = true },
+                    onSettings = { showSettings = true },
+                    onEmployees = { showEmployees = true },
+                    canManagePurchases = canManagePurchases,
+                    canManageAccounting = canManageAccounting,
+                    canManageCategories = canManageCategories,
+                    canViewReports = canViewReports,
+                    canManageEmployees = isAdmin,
+                    canManageSettings = isAdmin
+                )
             }
         }
     }
@@ -599,6 +617,76 @@ private fun DashboardScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             style = MaterialTheme.typography.labelMedium
         )
+    }
+}
+
+@Composable
+private fun MoreManagementScreen(
+    onCustomers: () -> Unit,
+    onPurchases: () -> Unit,
+    onAccounting: () -> Unit,
+    onCategories: () -> Unit,
+    onReports: () -> Unit,
+    onSettings: () -> Unit,
+    onEmployees: () -> Unit,
+    canManagePurchases: Boolean,
+    canManageAccounting: Boolean,
+    canManageCategories: Boolean,
+    canViewReports: Boolean,
+    canManageEmployees: Boolean,
+    canManageSettings: Boolean
+) {
+    Column(
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Text("مركز الإدارة", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(
+            "الأقسام الإضافية المتاحة وفق صلاحيات حسابك",
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = MaterialTheme.shapes.large,
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.72f)),
+            elevation = CardDefaults.cardElevation(defaultElevation = 5.dp)
+        ) {
+            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onCustomers, modifier = Modifier.fillMaxWidth()) {
+                    Text("إدارة العملاء")
+                }
+                if (canManagePurchases) {
+                    OutlinedButton(onClick = onPurchases, modifier = Modifier.fillMaxWidth()) {
+                        Text("المشتريات والموردون")
+                    }
+                }
+                if (canManageAccounting) {
+                    OutlinedButton(onClick = onAccounting, modifier = Modifier.fillMaxWidth()) {
+                        Text("المحاسبة والمصروفات")
+                    }
+                }
+                if (canManageCategories) {
+                    OutlinedButton(onClick = onCategories, modifier = Modifier.fillMaxWidth()) {
+                        Text("تصنيفات المنتجات")
+                    }
+                }
+                if (canViewReports) {
+                    OutlinedButton(onClick = onReports, modifier = Modifier.fillMaxWidth()) {
+                        Text("التقارير والتحليلات")
+                    }
+                }
+                if (canManageEmployees) {
+                    OutlinedButton(onClick = onEmployees, modifier = Modifier.fillMaxWidth()) {
+                        Text("الموظفون والصلاحيات")
+                    }
+                }
+                if (canManageSettings) {
+                    OutlinedButton(onClick = onSettings, modifier = Modifier.fillMaxWidth()) {
+                        Text("إعدادات المتجر")
+                    }
+                }
+            }
+        }
     }
 }
 
