@@ -122,6 +122,10 @@ fun Application.module() {
     call.respond(mapOf("updated" to true,"role" to req.role))
    }
    get("/api/v1/dashboard/summary"){if(!call.hasPermission("dashboard.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية لوحة المتجر."));return@get};call.respond(Database.dashboardSummary())}
+   get("/api/v1/orders"){
+    if(!call.hasPermission("orders.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض الطلبات."));return@get}
+    call.respond(mapOf("items" to Database.listOrders()))
+   }
    post("/api/v1/orders"){
     if(!call.hasPermission("orders.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إنشاء الطلبات."));return@post}
     val principal=call.principal<JWTPrincipal>()!!
