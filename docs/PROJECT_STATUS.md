@@ -19,7 +19,7 @@ Last reviewed: 2026-12-31
 | Store identity setup | IN PROGRESS | Store name and three HEX colors are saved centrally. Store image upload/crop, complete identity retrieval and cross-device live refresh are not complete. |
 | Product/category CRUD | IN PROGRESS | Create and read flows exist. Update, archive, barcode/image management, search/filter/pagination and complete category lifecycle remain. |
 | Inventory engine | IN PROGRESS | Stock and movement schema/read routes exist. Full audited adjustments, transfers, stocktakes and concurrency/idempotency tests remain. |
-| Sales/POS and orders | IN PROGRESS | Multi-item POS and server sale processing exist. V4 adds schema foundations for checkout idempotency, warehouse association, active reservation uniqueness and status history. Customer checkout/order creation, atomic reserve/release/consume endpoints, payment proofs and shipping are still not implemented; do not treat the schema migration as a completed workflow. |
+| Sales/POS and orders | IN PROGRESS — ORDER API IMPLEMENTED, CI PENDING | Added authenticated order listing and creation APIs plus permission-guarded confirm/cancel/fulfill transitions. Order creation stores item snapshots and idempotency response without changing stock. Confirmation reserves stock using conditional atomic updates; cancellation releases active reservations; fulfillment consumes reservations and records stock movements. These Kotlin changes have not yet passed the current CI build, and PostgreSQL concurrency/API integration tests, payment-proof review, customer self-checkout and shipping remain outstanding. |
 | Purchases/suppliers | IN PROGRESS | Multi-item purchase receiving and supplier endpoints exist. Full supplier statement/return workflows remain. |
 | Accounting | IN PROGRESS | Expense posting and sales/purchase ledger integration are represented in current source history. Full account management, reconciliations, statements and audit verification remain. |
 | Excel/CSV/PDF | NOT STARTED | No complete importer/exporter or report document pipeline verified. |
@@ -44,7 +44,7 @@ Last reviewed: 2026-12-31
 
 ## Immediate next engineering tasks
 
-1. Verify the newly added V4 migration in PostgreSQL CI, then implement and integration-test the complete order lifecycle (checkout, atomic reservation, confirm, cancel/release, fulfill/consume) before enabling customer checkout.
+1. Verify the current Ktor/Android CI build and V4 PostgreSQL migration test. Then add PostgreSQL-backed integration tests for concurrent reservations, cancellation release, fulfillment consumption and duplicate idempotency replay.
 2. Add the Gradle Wrapper and verify Android/Ktor build from the wrapper in CI and Code On The Go.
 3. Add automated PostgreSQL/Ktor integration tests for owner provisioning, login/session revocation, RBAC, sales, purchases, inventory and balanced journal posting. At present, the repository contains schema and backup/restore shell integration tests, but no Kotlin unit/API test suite was found.
 4. Audit all Ktor routes for permission enforcement, validation, idempotency and consistent error responses.
