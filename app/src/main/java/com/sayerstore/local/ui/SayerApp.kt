@@ -30,7 +30,7 @@ import com.sayerstore.local.ui.InventoryWorkspace
 import kotlinx.coroutines.launch
 import org.json.JSONObject
 
-private enum class Stage { CONNECT, SETUP, IDENTITY, LOGIN, HOME }
+private enum class Stage { CONNECT, STOREFRONT, SETUP, IDENTITY, LOGIN, HOME }
 private enum class Section(val title:String) {
  HOME("الرئيسية"), PRODUCTS("المنتجات"), SALES("المبيعات"), PURCHASES("المشتريات"), SUPPLIERS("الموردون"), CATEGORIES("الأقسام"), INVENTORY("المخزون"),
  CUSTOMERS("العملاء"), ORDERS("الطلبات"), PAYMENTS("المدفوعات"), ACCOUNTING("المحاسبة"),
@@ -50,6 +50,7 @@ private enum class Section(val title:String) {
  var bootstrap by remember{mutableStateOf("")}
  var displayName by remember{mutableStateOf("مالك المتجر")}
  var identityRequired by remember{mutableStateOf(true)}
+ var ownerRequired by remember{mutableStateOf(true)}
  var storeName by remember{mutableStateOf("SAYER STORE")}
  var storePhone by remember{mutableStateOf("")}
  var storeAddress by remember{mutableStateOf("")}
@@ -73,10 +74,11 @@ private enum class Section(val title:String) {
       val health=api.request("GET","/api/v1/health")
       require(health.ok){"الخادم غير متاح أو عنوانه غير صحيح."}
       val setup=api.request("GET","/api/v1/setup/status")
-      identityRequired=setup.body.optBoolean("identityRequired",true);stage=if(setup.body.optBoolean("ownerRequired",setup.body.optBoolean("setupRequired",true)))Stage.SETUP else Stage.LOGIN
+      identityRequired=setup.body.optBoolean("identityRequired",true);ownerRequired=setup.body.optBoolean("ownerRequired",setup.body.optBoolean("setupRequired",true));stage=Stage.STOREFRONT
      }
     }
-    Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
+    Stage.STOREFRONT->GuestStorefront(api,ownerRequired,{stage=Stage.SETUP},{stage=Stage.LOGIN})
+   Stage.SETUP->SetupScreen(fullName,{fullName=it},email,{email=it},password,{password=it},bootstrap,{bootstrap=it},busy,message){
      launchRequest{
       val response=api.request("POST","/api/v1/setup/owner",JSONObject().put("fullName",fullName).put("email",email).put("password",password).put("bootstrapToken",bootstrap))
       require(response.ok){response.body.optString("message","فشل تأسيس الحساب الأول.")}
