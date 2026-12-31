@@ -121,7 +121,9 @@ object Database {
   val targetRole=c.prepareStatement("select role_code from app_users where id=?::uuid for update").use{p->p.setString(1,userId);p.executeQuery().use{q->check(q.next()){"الموظف غير موجود."};q.getString(1)}}
   check(targetRole!="SUPER_ADMIN"){"لا يمكن تغيير دور المالك الرئيسي."}
   c.prepareStatement("update app_users set role_code=? where id=?::uuid").use{p->p.setString(1,newRole);p.setString(2,userId);p.executeUpdate()}
-  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EMPLOYEE_ROLE_CHANGED','app_users',?::uuid,jsonb_build_object('role',?))").use{p->p.setString(1,actor);p.setString(2,userId);p.setString(3,newRole);p.executeUpdate()}
+  // Role claims in already-issued JWTs must not outlive a role change.
+  c.prepareStatement("update user_sessions set revoked_at=now() where user_id=?::uuid and revoked_at is null").use{p->p.setString(1,userId);p.executeUpdate()}
+  c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EMPLOYEE_ROLE_CHANGED','app_users',?::uuid,jsonb_build_object('previousRole',?,'role',?))").use{p->p.setString(1,actor);p.setString(2,userId);p.setString(3,targetRole);p.setString(4,newRole);p.executeUpdate()}
  }}
 
  fun dashboardSummary(): DashboardSummary {
