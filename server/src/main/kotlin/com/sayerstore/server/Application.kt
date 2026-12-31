@@ -122,6 +122,31 @@ fun Application.module() {
     call.respond(mapOf("updated" to true,"role" to req.role))
    }
    get("/api/v1/dashboard/summary"){if(!call.hasPermission("dashboard.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية لوحة المتجر."));return@get};call.respond(Database.dashboardSummary())}
+   post("/api/v1/orders"){
+    if(!call.hasPermission("orders.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إنشاء الطلبات."));return@post}
+    val principal=call.principal<JWTPrincipal>()!!
+    val r=call.receive<Database.OrderCreateRequest>()
+    if(r.items.isEmpty()||r.items.size>100||r.idempotencyKey.length !in 16..160||r.items.any{!it.quantity.isFinite()||it.quantity<=0}||!r.discountAmount.isFinite()||!r.shippingAmount.isFinite()){
+     call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الأصناف والكميات والخصم والشحن ومفتاح العملية."));return@post
+    }
+    call.respond(HttpStatusCode.Created,Database.createOrder(principal.payload.subject,r))
+   }
+   post("/api/v1/orders/{id}/confirm"){
+    if(!call.hasPermission("orders.confirm")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تأكيد الطلبات."));return@post}
+    val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"CONFIRM"))
+   }
+   post("/api/v1/orders/{id}/cancel"){
+    if(!call.hasPermission("orders.cancel")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إلغاء الطلبات."));return@post}
+    val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"CANCEL"))
+   }
+   post("/api/v1/orders/{id}/fulfill"){
+    if(!call.hasPermission("orders.fulfill")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تجهيز الطلبات."));return@post}
+    val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"FULFILL"))
+   }
+   
    get("/api/v1/products"){if(!call.hasPermission("products.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("لا تملك صلاحية عرض المنتجات."));return@get};call.respond(mapOf("items" to Database.listProducts()))}
    get("/api/v1/sales"){
     if(!call.hasPermission("sales.read")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية عرض المبيعات."));return@get}
