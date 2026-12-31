@@ -28,6 +28,7 @@ services:
       JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
       JWT_ISSUER: sayer-store-local
       BOOTSTRAP_TOKEN: ${BOOTSTRAP_TOKEN:?Set BOOTSTRAP_TOKEN}
+      ALLOW_SCHEMA_MIGRATIONS: ${ALLOW_SCHEMA_MIGRATIONS:-false}
     depends_on:
       database:
         condition: service_healthy
