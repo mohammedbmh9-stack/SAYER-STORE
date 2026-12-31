@@ -81,3 +81,9 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: test-only-password
         run: bash scripts/test-schema.sh
+      - name: Verify PostgreSQL backup and restore in an isolated database
+        env:
+          POSTGRES_DB: sayer_store
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        run: bash scripts/test-backup-restore.sh
