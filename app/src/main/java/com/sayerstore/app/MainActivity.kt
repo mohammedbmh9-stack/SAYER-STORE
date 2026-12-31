@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -87,6 +88,7 @@ private fun AuthenticationGate() {
     var accessType by remember { mutableStateOf(AccessType.OWNER) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
+    var showPassword by remember { mutableStateOf(false) }
     var fullName by remember { mutableStateOf("") }
     var phone by remember { mutableStateOf("") }
     var creatingAccount by remember { mutableStateOf(false) }
@@ -216,9 +218,18 @@ private fun AuthenticationGate() {
         OutlinedTextField(
             value = password, onValueChange = { password = it },
             modifier = Modifier.fillMaxWidth(), label = { Text("كلمة المرور") },
-            singleLine = true, visualTransformation = PasswordVisualTransformation(),
+            singleLine = true, visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password)
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(onClick = { showPassword = !showPassword }) {
+                Text(if (showPassword) "إخفاء كلمة المرور" else "إظهار كلمة المرور")
+            }
+        }
 
         Spacer(Modifier.height(14.dp))
         Button(
