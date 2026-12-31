@@ -166,7 +166,7 @@ private fun AuthenticationGate() {
                 .fillMaxWidth()
                 .widthIn(max = 560.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp, vertical = 24.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Card(
@@ -178,8 +178,8 @@ private fun AuthenticationGate() {
                 )
             ) {
                 Column(
-                    modifier = Modifier.fillMaxWidth().padding(22.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     BmhBrandLockup()
@@ -187,7 +187,7 @@ private fun AuthenticationGate() {
                         color = MaterialTheme.colorScheme.onSurface)
                     Text("إدارة متجرك والتسوق من مكان واحد", style = MaterialTheme.typography.titleMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    Spacer(Modifier.height(12.dp))
+                    Spacer(Modifier.height(8.dp))
 
         AccessType.values().forEach { type ->
             if (type == accessType) {
@@ -203,7 +203,7 @@ private fun AuthenticationGate() {
             }
         }
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(10.dp))
         Text(
             when (accessType) {
                 AccessType.OWNER -> "دخول مالك المتجر أو المدير"
@@ -252,7 +252,7 @@ private fun AuthenticationGate() {
             }
         }
 
-        Spacer(Modifier.height(14.dp))
+        Spacer(Modifier.height(10.dp))
         Button(
             onClick = {
                 message = null
