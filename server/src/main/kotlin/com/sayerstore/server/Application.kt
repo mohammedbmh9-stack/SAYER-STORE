@@ -97,7 +97,7 @@ fun Application.module() {
     val p=call.principal<JWTPrincipal>()!!
     val userId=p.payload.subject
     val currentUser=Database.currentUser(userId)
-    if(currentUser==null){
+    if(currentUser==null||!currentUser.active){
      call.respond(HttpStatusCode.Unauthorized,ApiMessage("الجلسة غير صالحة أو الحساب غير نشط."))
      return@get
     }
