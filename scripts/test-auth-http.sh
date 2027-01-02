@@ -26,6 +26,7 @@ assert_status() {
 
 request POST /setup/owner "" "$(jq -nc --arg n 'HTTP Test Owner' --arg e "$OWNER_EMAIL" --arg p "$OWNER_PASSWORD" --arg b "$BOOTSTRAP_TOKEN" '{fullName:$n,email:$e,password:$p,bootstrapToken:$b}')"
 assert_status 200
+OWNER_ID="$(jq -er '.id' <<<"$RESPONSE")"
 OWNER_TOKEN="$(jq -er '.token' <<<"$RESPONSE")"
 
 request POST /auth/login "" "$(jq -nc --arg e "$OWNER_EMAIL" --arg p "$OWNER_PASSWORD" '{identifier:$e,password:$p}')"
@@ -69,7 +70,6 @@ request PATCH "/employees/$EMPLOYEE_ID/role" "$ADMIN_TOKEN" '{"role":"ADMIN"}'
 assert_status 403
 
 # The owner account itself must never be disabled or demoted through employee endpoints.
-OWNER_ID="$(jq -er '.id' <<<"$(request GET /auth/me "$OWNER_TOKEN"; printf '%s' "$RESPONSE")")"
 request PATCH "/employees/$OWNER_ID/status" "$OWNER_TOKEN" '{"active":false}'
 assert_status 409
 request PATCH "/employees/$OWNER_ID/role" "$OWNER_TOKEN" '{"role":"SALES"}'
