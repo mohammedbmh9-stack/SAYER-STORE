@@ -17,7 +17,7 @@ data class LocalUser(val id:String,val fullName:String,val role:String,val passw
 @kotlinx.serialization.Serializable data class StockDto(val warehouseId:String,val warehouseName:String,val productId:String,val sku:String,val productName:String,val quantity:String,val reserved:String,val available:String)
 
 object Database {
- private fun idempotencyHash(value:String):String = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
+ private fun idempotencyHash(value:String):String = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 0xff)}
  private lateinit var pool:HikariDataSource
  fun start(url:String,user:String,password:String,allowSchemaMigrations:Boolean=false){
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
