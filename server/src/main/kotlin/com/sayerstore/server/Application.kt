@@ -54,14 +54,14 @@ fun Application.module() {
    val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
    if(bootstrap.length<24||!MessageDigest.isEqual(bootstrap.toByteArray(),req.bootstrapToken.toByteArray())){call.respond(HttpStatusCode.Forbidden,ApiMessage("رمز التأسيس غير صحيح."));return@post}
    if(Database.isProvisioned()){call.respond(HttpStatusCode.Conflict,ApiMessage("تم تأسيس المالك مسبقاً."));return@post}
-   if(!AuthInputPolicy.isValidOwner(req.fullName,req.email,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد، واجعل كلمة المرور بين 12 و128 حرفاً."));return@post}
+   if(!AuthInputPolicy.isValidOwner(req.fullName,req.email,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد، واجعل كلمة المرور لا تقل عن 12 حرفاً ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
    val user=Database.createOwner(req.fullName.trim(),AuthInputPolicy.normalizeIdentifier(req.email),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
    val sessionId=Database.createSession(user.id)
    call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
   post("/api/v1/auth/login"){
    val req=call.receive<LoginRequest>()
-   if(!AuthInputPolicy.isValidLogin(req.identifier,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل معرف دخول صالحاً وكلمة مرور لا تتجاوز 128 حرفاً."));return@post}
+   if(!AuthInputPolicy.isValidLogin(req.identifier,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل معرف دخول صالحاً وكلمة مرور صالحة لا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
    val identifier=AuthInputPolicy.normalizeIdentifier(req.identifier)
    val identifierHash=sha256Hex(identifier)
    if(Database.loginBlocked(identifierHash)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
@@ -101,7 +101,7 @@ fun Application.module() {
     if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@post}
     val p=call.principal<JWTPrincipal>()!!
     val req=call.receive<EmployeeRequest>()
-    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("الاسم والبريد والرقم الوظيفي وكلمة المرور القوية مطلوبة."));return@post}
+    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||!AuthInputPolicy.isValidPassword(req.password,AuthInputPolicy.MIN_OWNER_PASSWORD_LENGTH)){call.respond(HttpStatusCode.BadRequest,ApiMessage("الاسم والبريد والرقم الوظيفي وكلمة المرور يجب ألا تقل عن 12 حرفاً ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
     if(req.role=="ADMIN"&&!call.hasPermission("roles.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("تعيين مدير يتطلب المالك الرئيسي."));return@post}
     val created=Database.createEmployee(p.payload.subject,req,BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
     call.respond(HttpStatusCode.Created,created)
