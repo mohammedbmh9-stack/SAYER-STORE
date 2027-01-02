@@ -16,6 +16,16 @@ import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
+private val employeeRoles = listOf(
+    "SALES" to "مبيعات",
+    "WAREHOUSE" to "مخازن",
+    "ACCOUNTANT" to "محاسب",
+    "CUSTOMER" to "عميل",
+    "ADMIN" to "مدير"
+)
+
+private fun employeeRoleLabel(role: String): String = employeeRoles.firstOrNull { it.first == role }?.second ?: role
+
 @Composable
 fun EmployeesWorkspace(api:LocalApi) {
     val scope=rememberCoroutineScope()
@@ -34,6 +44,7 @@ fun EmployeesWorkspace(api:LocalApi) {
     var password by remember{mutableStateOf("")}
     var role by remember{mutableStateOf("SALES")}
     var roleMenu by remember{mutableStateOf(false)}
+    var expandedEmployeeId by remember{mutableStateOf("")}
 
     LaunchedEffect(refresh) {
         loading=true
@@ -50,24 +61,80 @@ fun EmployeesWorkspace(api:LocalApi) {
         Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
             Column(Modifier.weight(1f)) {
                 Text("الموظفون والصلاحيات",style=MaterialTheme.typography.headlineSmall,fontWeight=FontWeight.Bold)
-                Text("إضافة حسابات موظفين وإدارة أدوارهم",color=MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("إضافة الحسابات وإدارة الأدوار وحالة التفعيل",color=MaterialTheme.colorScheme.onSurfaceVariant)
             }
             TextButton(onClick={refresh++}) { Text("تحديث") }
         }
         Button(onClick={showDialog=true},modifier=Modifier.fillMaxWidth(),shape=RoundedCornerShape(16.dp)) { Text("إضافة موظف") }
+        if(error.isNotBlank() && !loading) Text(error,color=MaterialTheme.colorScheme.error)
         when {
             loading -> CircularProgressIndicator()
-            error.isNotBlank() -> TextButton(onClick={refresh++}) { Text(error) }
             employees.length()==0 -> Text("لا يوجد موظفون بعد.",color=MaterialTheme.colorScheme.onSurfaceVariant)
             else -> LazyColumn(Modifier.heightIn(max=600.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                 items(employees.length()) { index ->
                     val employee=employees.optJSONObject(index)?:JSONObject()
+                    val employeeId=employee.optString("userId")
+                    val employeeRole=employee.optString("role")
+                    val active=employee.optBoolean("active")
                     ElevatedCard(Modifier.fillMaxWidth(),shape=RoundedCornerShape(18.dp)) {
-                        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(5.dp)) {
+                        Column(Modifier.padding(14.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
                             Text(employee.optString("fullName"),fontWeight=FontWeight.Bold)
-                            Text(employee.optString("email")+" · "+employee.optString("role"),color=MaterialTheme.colorScheme.onSurfaceVariant)
+                            Text(employee.optString("email")+" · "+employeeRoleLabel(employeeRole),color=MaterialTheme.colorScheme.onSurfaceVariant)
                             Text(employee.optString("employeeCode")+" · "+employee.optString("jobTitle"),style=MaterialTheme.typography.bodySmall)
-                            Text(if(employee.optBoolean("active"))"نشط" else "موقوف",color=if(employee.optBoolean("active"))MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                            Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.SpaceBetween) {
+                                Text(if(active)"الحساب نشط" else "الحساب موقوف",color=if(active)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error)
+                                TextButton(
+                                    enabled=!busy && employeeId.isNotBlank(),
+                                    onClick={
+                                        scope.launch {
+                                            busy=true
+                                            try {
+                                                val response=api.request(
+                                                    "PATCH","/api/v1/employees/$employeeId/status",
+                                                    JSONObject().put("active",!active),true
+                                                )
+                                                check(response.ok){response.body.optString("message","تعذر تحديث حالة الموظف.")}
+                                                error=""
+                                                refresh++
+                                            } catch(e:Exception) { error=e.message?:"تعذر تحديث حالة الموظف." }
+                                            finally { busy=false }
+                                        }
+                                    }
+                                ) { Text(if(active)"إيقاف الحساب" else "إعادة التفعيل") }
+                            }
+                            Box {
+                                OutlinedButton(
+                                    enabled=!busy && employeeId.isNotBlank(),
+                                    onClick={expandedEmployeeId=if(expandedEmployeeId==employeeId)"" else employeeId}
+                                ) { Text("تغيير الدور: "+employeeRoleLabel(employeeRole)) }
+                                DropdownMenu(
+                                    expanded=expandedEmployeeId==employeeId,
+                                    onDismissRequest={expandedEmployeeId=""}
+                                ) {
+                                    employeeRoles.forEach { option ->
+                                        DropdownMenuItem(
+                                            text={Text(option.second)},
+                                            enabled=option.first!=employeeRole && !busy,
+                                            onClick={
+                                                expandedEmployeeId=""
+                                                scope.launch {
+                                                    busy=true
+                                                    try {
+                                                        val response=api.request(
+                                                            "PATCH","/api/v1/employees/$employeeId/role",
+                                                            JSONObject().put("role",option.first),true
+                                                        )
+                                                        check(response.ok){response.body.optString("message","تعذر تغيير دور الموظف.")}
+                                                        error=""
+                                                        refresh++
+                                                    } catch(e:Exception) { error=e.message?:"تعذر تغيير دور الموظف." }
+                                                    finally { busy=false }
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -89,11 +156,11 @@ fun EmployeesWorkspace(api:LocalApi) {
                 OutlinedTextField(password,{password=it},label={Text("كلمة المرور (12 حرفاً على الأقل)")},visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                 Box {
                     OutlinedButton(onClick={roleMenu=true},modifier=Modifier.fillMaxWidth()) {
-                        Text(when(role){"ADMIN"->"مدير";"SALES"->"مبيعات";"WAREHOUSE"->"مخازن";"ACCOUNTANT"->"محاسب";else->"عميل"})
+                        Text(employeeRoleLabel(role))
                     }
                     DropdownMenu(expanded=roleMenu,onDismissRequest={roleMenu=false}) {
-                        listOf("SALES" to "مبيعات","WAREHOUSE" to "مخازن","ACCOUNTANT" to "محاسب","CUSTOMER" to "عميل","ADMIN" to "مدير").forEach { pair ->
-                            DropdownMenuItem(text={Text(pair.second)},onClick={role=pair.first;roleMenu=false})
+                        employeeRoles.forEach { option ->
+                            DropdownMenuItem(text={Text(option.second)},onClick={role=option.first;roleMenu=false})
                         }
                     }
                 }
@@ -120,12 +187,13 @@ fun EmployeesWorkspace(api:LocalApi) {
                             check(response.ok){response.body.optString("message","تعذر إنشاء الموظف.")}
                             showDialog=false
                             fullName="";email="";username="";phone="";employeeCode="";jobTitle="";password="";role="SALES"
+                            error=""
                             refresh++
                         } catch(e:Exception) { error=e.message?:"تعذر إنشاء الموظف." }
                         finally { busy=false }
                     }
                 }
-            ) { Text(if(busy)"جارٍ الإنشاء..." else "حفظ الموظف") }
+            ) { Text(if(busy)"جارٍ التنفيذ..." else "حفظ الموظف") }
         },
         dismissButton={TextButton(onClick={if(!busy)showDialog=false}){Text("إلغاء")}}
     )
