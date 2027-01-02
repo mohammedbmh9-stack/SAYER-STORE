@@ -32,7 +32,7 @@ SELECT e.id,a.id,'اختبار مدين',25.00,0 FROM journal_entries e CROSS JO
 WHERE e.entry_number='TEST-JE-BALANCED' AND a.code='1000';
 INSERT INTO journal_lines(entry_id,account_id,description,debit,credit)
 SELECT e.id,a.id,'اختبار دائن',0,25.00 FROM journal_entries e CROSS JOIN accounts a
-WHERE e.entry_number='TEST-JE-BALANCED' AND a.code='4000';
+WHERE e.entry_number='TEST-JE-BALANCED' AND a.code='2000';
 COMMIT;
 SQL
 
