@@ -73,6 +73,12 @@ assert_status 403
 request PATCH "/employees/$EMPLOYEE_ID/role" "$ADMIN_TOKEN" '{"role":"ADMIN"}'
 assert_status 403
 
+# Authorized order transitions must reject malformed UUIDs as client errors, not database errors.
+request POST /orders/not-a-uuid/cancel "$ADMIN_TOKEN"
+assert_status 400
+request POST /orders/not-a-uuid/fulfill "$ADMIN_TOKEN"
+assert_status 400
+
 # Commerce and inventory RBAC: SALES can create sales/orders but cannot fulfill or adjust stock.
 request GET /products "$EMPLOYEE_TOKEN"
 assert_status 200
@@ -116,4 +122,4 @@ assert_status 200
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 401
 
-echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, sales/order/inventory role separation, owner protection, deactivation revocation, logout revocation."
+echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, malformed order ID validation, sales/order/inventory role separation, owner protection, deactivation revocation, logout revocation."
