@@ -89,6 +89,12 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: test-only-password
         run: bash scripts/test-order-stock.sh
+      - name: Verify accounting journal balance and expense controls
+        env:
+          POSTGRES_DB: sayer_store
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: test-only-password
+        run: bash scripts/test-accounting-integrity.sh
       - name: Verify employee role-change session revocation
         env:
           POSTGRES_DB: sayer_store
