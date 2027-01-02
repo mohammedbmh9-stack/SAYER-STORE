@@ -135,4 +135,9 @@ jobs:
       - name: Verify HTTP authentication and session lifecycle
         env:
           BOOTSTRAP_TOKEN: sayer-http-integration-bootstrap-token-2027
-        run: bash scripts/test-auth-http.sh
+        run: |
+          if ! bash scripts/test-auth-http.sh; then
+            echo '--- Ktor server log (HTTP integration failure) ---'
+            cat /tmp/sayer-ktor-http-test.log || true
+            exit 1
+          fi
