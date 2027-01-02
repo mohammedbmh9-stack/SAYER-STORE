@@ -48,6 +48,33 @@ request GET /auth/me "$EMPLOYEE_TOKEN"
 assert_status 200
 [[ "$(jq -r '.role' <<<"$RESPONSE")" == "SALES" ]]
 
+# RBAC: SALES must not access employee administration or mutate employee accounts.
+request GET /employees "$EMPLOYEE_TOKEN"
+assert_status 403
+request POST /employees "$EMPLOYEE_TOKEN" "$(jq -nc --arg n 'Forbidden Employee' --arg e 'forbidden-employee@example.com' --arg p 'Forbidden-employee-2027!' '{fullName:$n,email:$e,username:"forbidden-employee",phone:null,password:$p,role:"SALES",employeeCode:"FORBIDDEN-001",jobTitle:"Sales"}')"
+assert_status 403
+request PATCH "/employees/$EMPLOYEE_ID/status" "$EMPLOYEE_TOKEN" '{"active":false}'
+assert_status 403
+request PATCH "/employees/$EMPLOYEE_ID/role" "$EMPLOYEE_TOKEN" '{"role":"WAREHOUSE"}'
+assert_status 403
+
+# The owner can create an ADMIN; an ADMIN still cannot grant or change roles.
+request POST /employees "$OWNER_TOKEN" "$(jq -nc --arg n 'HTTP Test Admin' --arg e 'admin-http-test@example.com' --arg p 'Admin-http-test-2027!' '{fullName:$n,email:$e,username:"http-test-admin",phone:null,password:$p,role:"ADMIN",employeeCode:"HTTP-ADMIN-001",jobTitle:"Administrator"}')"
+assert_status 201
+ADMIN_ID="$(jq -er '.userId' <<<"$RESPONSE")"
+request POST /auth/login "" '{"identifier":"admin-http-test@example.com","password":"Admin-http-test-2027!"}'
+assert_status 200
+ADMIN_TOKEN="$(jq -er '.token' <<<"$RESPONSE")"
+request PATCH "/employees/$EMPLOYEE_ID/role" "$ADMIN_TOKEN" '{"role":"ADMIN"}'
+assert_status 403
+
+# The owner account itself must never be disabled or demoted through employee endpoints.
+OWNER_ID="$(jq -er '.id' <<<"$(request GET /auth/me "$OWNER_TOKEN"; printf '%s' "$RESPONSE")")"
+request PATCH "/employees/$OWNER_ID/status" "$OWNER_TOKEN" '{"active":false}'
+assert_status 409
+request PATCH "/employees/$OWNER_ID/role" "$OWNER_TOKEN" '{"role":"SALES"}'
+assert_status 409
+
 request PATCH "/employees/$EMPLOYEE_ID/status" "$OWNER_TOKEN" '{"active":false}'
 assert_status 200
 
@@ -60,4 +87,4 @@ assert_status 200
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 401
 
-echo "HTTP authentication integration tests passed: owner setup/login, current identity, employee login, deactivation revocation, logout revocation."
+echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction, owner protection, deactivation revocation, logout revocation."
