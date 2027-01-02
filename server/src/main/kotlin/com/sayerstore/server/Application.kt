@@ -64,13 +64,14 @@ fun Application.module() {
    if(!AuthInputPolicy.isValidLogin(req.identifier,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل معرف دخول صالحاً وكلمة مرور صالحة لا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
    val identifier=AuthInputPolicy.normalizeIdentifier(req.identifier)
    val identifierHash=sha256Hex(identifier)
-   if(Database.loginBlocked(identifierHash)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
+   val attemptKey=AuthInputPolicy.loginAttemptKey(call.request.origin.remoteHost,identifierHash)
+   if(Database.loginBlocked(attemptKey)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
    val user=Database.findUser(identifier)
    if(user==null||!user.active||!BCrypt.checkpw(req.password,user.passwordHash)){
-    Database.recordLoginFailure(identifierHash)
+    Database.recordLoginFailure(attemptKey)
     call.respond(HttpStatusCode.Unauthorized,ApiMessage("بيانات الدخول غير صحيحة أو الحساب موقوف."));return@post
    }
-   Database.clearLoginFailures(identifierHash)
+   Database.clearLoginFailures(attemptKey)
    val sessionId=Database.createSession(user.id)
    call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
