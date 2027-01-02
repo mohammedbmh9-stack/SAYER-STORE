@@ -101,3 +101,32 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: test-only-password
         run: bash scripts/test-backup-restore.sh
+      - name: Set up Java and Gradle for HTTP authentication tests
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Start Ktor server against isolated PostgreSQL
+        env:
+          DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/sayer_store
+          DATABASE_USER: postgres
+          DATABASE_PASSWORD: test-only-password
+          ALLOW_SCHEMA_MIGRATIONS: 'true'
+          JWT_SECRET: sayer-http-test-jwt-secret-which-is-longer-than-forty-eight-characters
+          JWT_ISSUER: sayer-store-http-test
+          BOOTSTRAP_TOKEN: sayer-http-integration-bootstrap-token-2027
+        run: |
+          nohup env DATABASE_URL="$DATABASE_URL" DATABASE_USER="$DATABASE_USER" DATABASE_PASSWORD="$DATABASE_PASSWORD" ALLOW_SCHEMA_MIGRATIONS="$ALLOW_SCHEMA_MIGRATIONS" JWT_SECRET="$JWT_SECRET" JWT_ISSUER="$JWT_ISSUER" BOOTSTRAP_TOKEN="$BOOTSTRAP_TOKEN" gradle --no-daemon :server:run >/tmp/sayer-ktor-http-test.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/api/v1/health >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/sayer-ktor-http-test.log
+          exit 1
+      - name: Verify HTTP authentication and session lifecycle
+        env:
+          BOOTSTRAP_TOKEN: sayer-http-integration-bootstrap-token-2027
+        run: bash scripts/test-auth-http.sh
