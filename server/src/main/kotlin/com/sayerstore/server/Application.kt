@@ -102,7 +102,7 @@ fun Application.module() {
     if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@post}
     val p=call.principal<JWTPrincipal>()!!
     val req=call.receive<EmployeeRequest>()
-    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||!AuthInputPolicy.isValidPassword(req.password,AuthInputPolicy.MIN_OWNER_PASSWORD_LENGTH)){call.respond(HttpStatusCode.BadRequest,ApiMessage("الاسم والبريد والرقم الوظيفي وكلمة المرور يجب ألا تقل عن 12 حرفاً ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
+    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||!AuthInputPolicy.isValidPassword(req.password,AuthInputPolicy.MIN_OWNER_PASSWORD_LENGTH)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد والرقم الوظيفي، واجعل كلمة المرور 12 حرفاً على الأقل ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
     if(req.role=="ADMIN"&&!call.hasPermission("roles.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("تعيين مدير يتطلب المالك الرئيسي."));return@post}
     val created=Database.createEmployee(p.payload.subject,req,BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
     call.respond(HttpStatusCode.Created,created)
