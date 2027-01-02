@@ -335,11 +335,13 @@ object Database {
   OrderResult(orderId,number,row[3],next)
  }
  fun receivePurchase(actor:String,r:PurchaseRequest):PurchaseResult=tx{c->
+  val requestHash=idempotencyHash(listOf("PURCHASE_RECEIVE",r.supplierId,r.warehouseId,java.math.BigDecimal.valueOf(r.paidAmount).stripTrailingZeros().toPlainString(),java.math.BigDecimal.valueOf(r.discountAmount).stripTrailingZeros().toPlainString(),r.paymentMethod,r.notes.orEmpty(),r.items.map{it.productId+":"+java.math.BigDecimal.valueOf(it.quantity).stripTrailingZeros().toPlainString()+":"+java.math.BigDecimal.valueOf(it.unitCost).setScale(2,java.math.RoundingMode.HALF_UP).toPlainString()}.sorted().joinToString(";")).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'purchaseId',response_json->>'purchaseNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'purchaseId',response_json->>'purchaseNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="PURCHASE_RECEIVE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(8)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات شراء مختلفة."}
     return@tx PurchaseResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),true)
    }}
   }
@@ -425,17 +427,19 @@ object Database {
   if(total>paid)line(payableAccount,"ذمم مورد مشتريات "+number,java.math.BigDecimal.ZERO,total.subtract(paid))
   c.prepareStatement("update purchases set accounting_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,entryId);p.setString(2,purchaseId);p.executeUpdate()}
   val result=PurchaseResult(purchaseId,number,total.toPlainString(),paid.toPlainString(),"RECEIVED")
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'PURCHASE_RECEIVE',jsonb_build_object('purchaseId',?,'purchaseNumber',?,'totalAmount',?,'paidAmount',?,'status','RECEIVED'))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,purchaseId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()}
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'PURCHASE_RECEIVE',jsonb_build_object('purchaseId',?,'purchaseNumber',?,'totalAmount',?,'paidAmount',?,'status','RECEIVED','requestHash',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,purchaseId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.setString(7,requestHash);p.executeUpdate()}
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'PURCHASE_RECEIVED','purchases',?::uuid,jsonb_build_object('purchaseNumber',?,'total',?,'paid',?))").use{p->p.setString(1,actor);p.setString(2,purchaseId);p.setString(3,number);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()}
   result
  }
  fun listExpenseAccounts():List<AccountDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,code,name_ar from accounts where account_type='EXPENSE' and is_active order by code").use{q->buildList{while(q.next())add(AccountDto(q.getString(1),q.getString(2),q.getString(3)))}}}}
  fun createExpense(actor:String,r:ExpenseRequest):ExpenseResult=tx{c->
+  val requestHash=idempotencyHash(listOf("EXPENSE_CREATE",r.expenseCode,java.math.BigDecimal.valueOf(r.amount).setScale(2,java.math.RoundingMode.HALF_UP).toPlainString(),r.description.trim(),r.expenseDate,r.paymentMethod).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="EXPENSE_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(7)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات مصروف مختلفة."}
     return@tx ExpenseResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
    }}
   }
@@ -463,8 +467,8 @@ object Database {
    p.setString(1,journalId);p.setString(2,expenseAccount.first);p.setString(3,r.description.trim());p.setBigDecimal(4,amount)
    p.setString(5,journalId);p.setString(6,cashAccount);p.setString(7,"سداد "+r.description.trim());p.setBigDecimal(8,amount);p.executeUpdate()
   }
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'EXPENSE_CREATE',jsonb_build_object('expenseId',?,'expenseNumber',?,'amount',?,'journalEntryId',?))").use{p->
-   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,expenseId);p.setString(4,expenseNumber);p.setString(5,amount.toPlainString());p.setString(6,journalId);p.executeUpdate()
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'EXPENSE_CREATE',jsonb_build_object('expenseId',?,'expenseNumber',?,'amount',?,'journalEntryId',?,'requestHash',?))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,expenseId);p.setString(4,expenseNumber);p.setString(5,amount.toPlainString());p.setString(6,journalId);p.setString(7,requestHash);p.executeUpdate()
   }
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EXPENSE_CREATED','expenses',?::uuid,jsonb_build_object('expenseNumber',?,'amount',?))").use{p->p.setString(1,actor);p.setString(2,expenseId);p.setString(3,expenseNumber);p.setString(4,amount.toPlainString());p.executeUpdate()}
   ExpenseResult(expenseId,expenseNumber,amount.toPlainString(),journalId)
