@@ -63,6 +63,62 @@ assert_status 200
 [[ "$(jq -r '.operatingExpenses' <<<"$RESPONSE")" == "12.34" ]]
 [[ "$(jq -r '.netProfit' <<<"$RESPONSE")" == "-12.34" ]]
 
+
+# Sales and purchase idempotency integration: create isolated HTTP fixtures, then
+# verify replay does not duplicate orders, stock movements, purchases or ledger effects.
+WAREHOUSE_ID="10000000-0000-0000-0000-000000000001"
+psql -v ON_ERROR_STOP=1 -c "INSERT INTO warehouses(id,code,name,is_default,is_active) VALUES ('$WAREHOUSE_ID','HTTP-IDEMPOTENCY-WH','HTTP Idempotency Warehouse',true,true) ON CONFLICT (id) DO NOTHING" >/dev/null
+request POST /products "$OWNER_TOKEN" '{"sku":"HTTP-IDEMPOTENCY-PRODUCT","name":"HTTP Idempotency Product","costPrice":4,"salePrice":10,"unitName":"piece","minStock":0,"trackStock":true}'
+assert_status 201
+PRODUCT_ID="$(jq -er '.id' <<<"$RESPONSE")"
+request POST /suppliers "$OWNER_TOKEN" '{"name":"HTTP Idempotency Supplier"}'
+assert_status 201
+SUPPLIER_ID="$(jq -er '.id' <<<"$RESPONSE")"
+
+request POST /inventory/adjustments "$OWNER_TOKEN" "$(jq -nc --arg w "$WAREHOUSE_ID" --arg p "$PRODUCT_ID" '{warehouseId:$w,productId:$p,quantityDelta:10,notes:"Initial HTTP idempotency test stock",idempotencyKey:"http-sale-stock-seed-2027"}')"
+assert_status 200
+[[ "$(jq -r '.status' <<<"$RESPONSE")" == "applied" ]]
+
+SALE_KEY="http-sale-idempotency-2027"
+SALE_BODY="$(jq -nc --arg w "$WAREHOUSE_ID" --arg p "$PRODUCT_ID" --arg k "$SALE_KEY" '{warehouseId:$w,paidAmount:20,paymentMethod:"cash",items:[{productId:$p,quantity:2}],idempotencyKey:$k}')"
+request POST /sales "$OWNER_TOKEN" "$SALE_BODY"
+assert_status 200
+SALE_ORDER_ID="$(jq -er '.orderId' <<<"$RESPONSE")"
+[[ "$(jq -r '.replayed' <<<"$RESPONSE")" == "false" ]]
+request POST /sales "$OWNER_TOKEN" "$SALE_BODY"
+assert_status 200
+[[ "$(jq -r '.replayed' <<<"$RESPONSE")" == "true" ]]
+[[ "$(jq -r '.orderId' <<<"$RESPONSE")" == "$SALE_ORDER_ID" ]]
+CHANGED_SALE_BODY="$(jq -nc --arg w "$WAREHOUSE_ID" --arg p "$PRODUCT_ID" --arg k "$SALE_KEY" '{warehouseId:$w,paidAmount:30,paymentMethod:"cash",items:[{productId:$p,quantity:3}],idempotencyKey:$k}')"
+request POST /sales "$OWNER_TOKEN" "$CHANGED_SALE_BODY"
+assert_status 409
+request GET /inventory/stock "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq -r --arg p "$PRODUCT_ID" '[.items[] | select(.productId == $p)][0].quantity' <<<"$RESPONSE")" == "8.000" ]]
+request GET /sales "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq --arg id "$SALE_ORDER_ID" '[.items[] | select(.id == $id)] | length' <<<"$RESPONSE")" == "1" ]]
+
+PURCHASE_KEY="http-purchase-idempotency-2027"
+PURCHASE_BODY="$(jq -nc --arg s "$SUPPLIER_ID" --arg w "$WAREHOUSE_ID" --arg p "$PRODUCT_ID" --arg k "$PURCHASE_KEY" '{supplierId:$s,warehouseId:$w,paidAmount:20,discountAmount:0,paymentMethod:"cash",items:[{productId:$p,quantity:5,unitCost:4}],idempotencyKey:$k,notes:"HTTP purchase idempotency test"}')"
+request POST /purchases/receive "$OWNER_TOKEN" "$PURCHASE_BODY"
+assert_status 200
+PURCHASE_ID="$(jq -er '.purchaseId' <<<"$RESPONSE")"
+[[ "$(jq -r '.replayed' <<<"$RESPONSE")" == "false" ]]
+request POST /purchases/receive "$OWNER_TOKEN" "$PURCHASE_BODY"
+assert_status 200
+[[ "$(jq -r '.replayed' <<<"$RESPONSE")" == "true" ]]
+[[ "$(jq -r '.purchaseId' <<<"$RESPONSE")" == "$PURCHASE_ID" ]]
+CHANGED_PURCHASE_BODY="$(jq -nc --arg s "$SUPPLIER_ID" --arg w "$WAREHOUSE_ID" --arg p "$PRODUCT_ID" --arg k "$PURCHASE_KEY" '{supplierId:$s,warehouseId:$w,paidAmount:24,discountAmount:0,paymentMethod:"cash",items:[{productId:$p,quantity:6,unitCost:4}],idempotencyKey:$k,notes:"Changed purchase payload"}')"
+request POST /purchases/receive "$OWNER_TOKEN" "$CHANGED_PURCHASE_BODY"
+assert_status 409
+request GET /inventory/stock "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq -r --arg p "$PRODUCT_ID" '[.items[] | select(.productId == $p)][0].quantity' <<<"$RESPONSE")" == "13.000" ]]
+request GET /purchases "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq --arg id "$PURCHASE_ID" '[.items[] | select(.id == $id)] | length' <<<"$RESPONSE")" == "1" ]]
+
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 200
 [[ "$(jq -r '.role' <<<"$RESPONSE")" == "SUPER_ADMIN" ]]
