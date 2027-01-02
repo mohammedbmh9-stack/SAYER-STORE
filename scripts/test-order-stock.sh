@@ -76,8 +76,8 @@ if [[ "$STATUS_A" -eq "$STATUS_B" ]]; then
 fi
 if [[ "$STATUS_A" -eq 0 ]]; then WINNER="$ORDER_A"; else WINNER="$ORDER_B"; fi
 
-"${PSQL[@]}" -v actor="$ACTOR" -v warehouse="$WAREHOUSE" -v product="$PRODUCT" -v winner="$WINNER" -v oc="$ORDER_C" <<'SQL'
-SELECT set_config('sayer.actor', :'actor', false),set_config('sayer.warehouse', :'warehouse', false),set_config('sayer.product', :'product', false),set_config('sayer.winner', :'winner', false),set_config('sayer.oc', :'oc', false);
+"${PSQL[@]}" -v actor="$ACTOR" -v warehouse="$WAREHOUSE" -v product="$PRODUCT" -v winner="$WINNER" -v oa="$ORDER_A" -v ob="$ORDER_B" -v oc="$ORDER_C" <<'SQL'
+SELECT set_config('sayer.actor', :'actor', false),set_config('sayer.warehouse', :'warehouse', false),set_config('sayer.product', :'product', false),set_config('sayer.winner', :'winner', false),set_config('sayer.oa', :'oa', false),set_config('sayer.ob', :'ob', false),set_config('sayer.oc', :'oc', false);
 DO $$
 BEGIN
  IF (SELECT reserved_quantity FROM warehouse_stock WHERE warehouse_id=current_setting('sayer.warehouse')::uuid AND product_id=current_setting('sayer.product')::uuid)<>4

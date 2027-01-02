@@ -17,6 +17,7 @@ data class LocalUser(val id:String,val fullName:String,val role:String,val passw
 @kotlinx.serialization.Serializable data class StockDto(val warehouseId:String,val warehouseName:String,val productId:String,val sku:String,val productName:String,val quantity:String,val reserved:String,val available:String)
 
 object Database {
+ private fun idempotencyHash(value:String):String = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it.toInt() and 0xff)}
  private lateinit var pool:HikariDataSource
  fun start(url:String,user:String,password:String,allowSchemaMigrations:Boolean=false){
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
@@ -76,6 +77,12 @@ object Database {
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,details) values(?::uuid,'STORE_IDENTITY_UPDATED','store_settings',jsonb_build_object('storeName',?))").use{p->p.setString(1,actor);p.setString(2,r.storeName.trim());p.executeUpdate()}
  }
  fun findUser(identifier:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where lower(email)=? or lower(coalesce(username,''))=? limit 1").use{p->p.setString(1,identifier.lowercase());p.setString(2,identifier.lowercase());p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
+ fun currentUser(userId:String):LocalUser?=read{c->
+  c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where id=?::uuid").use{p->
+   p.setString(1,userId)
+   p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}
+  }
+ }
  fun createSession(userId:String):String=tx{c->
   val id=java.util.UUID.randomUUID().toString()
   c.prepareStatement("insert into user_sessions(id,user_id,expires_at) values(?::uuid,?::uuid,now()+interval '8 hours')").use{p->p.setString(1,id);p.setString(2,userId);p.executeUpdate()}
@@ -140,11 +147,13 @@ object Database {
   }
  }
  fun createSale(actor:String,r:SaleRequest):SaleResult=tx{c->
+  val requestHash=idempotencyHash(listOf("POS_SALE",r.warehouseId,r.customerId.orEmpty(),java.math.BigDecimal.valueOf(r.paidAmount).stripTrailingZeros().toPlainString(),r.paymentMethod,r.items.groupBy{it.productId}.toSortedMap().entries.joinToString(";"){(id,items)->id+":"+items.fold(java.math.BigDecimal.ZERO){sum,item->sum.add(java.math.BigDecimal.valueOf(item.quantity))}.stripTrailingZeros().toPlainString()}).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="POS_SALE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(8)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات بيع مختلفة."}
     return@tx SaleResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),true)
    }}
   }
@@ -228,8 +237,8 @@ object Database {
   }
   c.prepareStatement("update orders set accounting_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,entryId);p.setString(2,orderId);p.executeUpdate()}
   val result=SaleResult(orderId,orderNumber,total.toPlainString(),paid.toPlainString(),"COMPLETED")
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED'))").use{p->
-   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED','requestHash',?))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.setString(7,requestHash);p.executeUpdate()
   }
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'POS_SALE_CREATED','orders',?::uuid,jsonb_build_object('orderNumber',?,'total',?,'paid',?))").use{p->
    p.setString(1,actor);p.setString(2,orderId);p.setString(3,orderNumber);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()
@@ -244,10 +253,12 @@ object Database {
  @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<OrderLineRequest>,val idempotencyKey:String)
 
  fun createOrder(actor:String,r:OrderCreateRequest):OrderResult=tx{c->
+  val requestHash=idempotencyHash(listOf("ORDER_CREATE",r.warehouseId,r.customerId.orEmpty(),java.math.BigDecimal.valueOf(r.discountAmount).stripTrailingZeros().toPlainString(),java.math.BigDecimal.valueOf(r.shippingAmount).stripTrailingZeros().toPlainString(),r.notes.orEmpty(),r.items.groupBy{it.productId}.toSortedMap().entries.joinToString(";"){(id,items)->id+":"+items.fold(java.math.BigDecimal.ZERO){sum,item->sum.add(java.math.BigDecimal.valueOf(item.quantity))}.stripTrailingZeros().toPlainString()}).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select k.actor_id::text,k.operation,k.response_json->>'orderId',k.response_json->>'orderNumber',k.response_json->>'totalAmount',o.status from idempotency_keys k join orders o on o.id=(k.response_json->>'orderId')::uuid where k.key=?").use{p->
+  c.prepareStatement("select k.actor_id::text,k.operation,k.response_json->>'orderId',k.response_json->>'orderNumber',k.response_json->>'totalAmount',o.status,k.response_json->>'requestHash' from idempotency_keys k join orders o on o.id=(k.response_json->>'orderId')::uuid where k.key=?").use{p->
    p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="ORDER_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(7)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات طلب مختلفة."}
     return@tx OrderResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
    }}
   }
@@ -273,7 +284,7 @@ object Database {
   }
   for((p,q) in products)c.prepareStatement("insert into order_items(order_id,product_id,product_name_snapshot,sku_snapshot,quantity,unit_price,unit_cost_snapshot,discount_amount,line_total) values(?::uuid,?::uuid,?,?,?,?,?,0,?)").use{x->x.setString(1,orderId);x.setString(2,p.id);x.setString(3,p.name);x.setString(4,p.sku);x.setBigDecimal(5,q);x.setBigDecimal(6,p.salePrice);x.setBigDecimal(7,p.costPrice);x.setBigDecimal(8,p.salePrice.multiply(q).setScale(2,java.math.RoundingMode.HALF_UP));x.executeUpdate()}
   c.prepareStatement("insert into order_status_history(order_id,new_status,changed_by,reason) values(?::uuid,'DRAFT',?::uuid,'إنشاء الطلب')").use{p->p.setString(1,orderId);p.setString(2,actor);p.executeUpdate()}
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'ORDER_CREATE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,number);p.setString(5,total.toPlainString());p.executeUpdate()}
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'ORDER_CREATE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'requestHash',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,requestHash);p.executeUpdate()}
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id) values(?::uuid,'ORDER_CREATED','orders',?::uuid)").use{p->p.setString(1,actor);p.setString(2,orderId);p.executeUpdate()}
   OrderResult(orderId,number,total.toPlainString(),"DRAFT")
  }
@@ -324,11 +335,13 @@ object Database {
   OrderResult(orderId,number,row[3],next)
  }
  fun receivePurchase(actor:String,r:PurchaseRequest):PurchaseResult=tx{c->
+  val requestHash=idempotencyHash(listOf("PURCHASE_RECEIVE",r.supplierId,r.warehouseId,java.math.BigDecimal.valueOf(r.paidAmount).stripTrailingZeros().toPlainString(),java.math.BigDecimal.valueOf(r.discountAmount).stripTrailingZeros().toPlainString(),r.paymentMethod,r.notes.orEmpty(),r.items.map{it.productId+":"+java.math.BigDecimal.valueOf(it.quantity).stripTrailingZeros().toPlainString()+":"+java.math.BigDecimal.valueOf(it.unitCost).setScale(2,java.math.RoundingMode.HALF_UP).toPlainString()}.sorted().joinToString(";")).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'purchaseId',response_json->>'purchaseNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'purchaseId',response_json->>'purchaseNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="PURCHASE_RECEIVE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(8)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات شراء مختلفة."}
     return@tx PurchaseResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),true)
    }}
   }
@@ -414,23 +427,25 @@ object Database {
   if(total>paid)line(payableAccount,"ذمم مورد مشتريات "+number,java.math.BigDecimal.ZERO,total.subtract(paid))
   c.prepareStatement("update purchases set accounting_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,entryId);p.setString(2,purchaseId);p.executeUpdate()}
   val result=PurchaseResult(purchaseId,number,total.toPlainString(),paid.toPlainString(),"RECEIVED")
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'PURCHASE_RECEIVE',jsonb_build_object('purchaseId',?,'purchaseNumber',?,'totalAmount',?,'paidAmount',?,'status','RECEIVED'))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,purchaseId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()}
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'PURCHASE_RECEIVE',jsonb_build_object('purchaseId',?,'purchaseNumber',?,'totalAmount',?,'paidAmount',?,'status','RECEIVED','requestHash',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,purchaseId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.setString(7,requestHash);p.executeUpdate()}
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'PURCHASE_RECEIVED','purchases',?::uuid,jsonb_build_object('purchaseNumber',?,'total',?,'paid',?))").use{p->p.setString(1,actor);p.setString(2,purchaseId);p.setString(3,number);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()}
   result
  }
- fun listExpenseAccounts():List<AccountDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,code,name_ar from accounts where account_type='EXPENSE' and is_active order by code").use{q->buildList{while(q.next())add(AccountDto(q.getString(1),q.getString(2),q.getString(3)))}}}}
+ fun listExpenseAccounts():List<AccountDto> =read{c->c.createStatement().use{s->s.executeQuery("select id::text,code,name_ar from accounts where account_type='EXPENSE' and is_active and code<>'5000' order by code").use{q->buildList{while(q.next())add(AccountDto(q.getString(1),q.getString(2),q.getString(3)))}}}}
  fun createExpense(actor:String,r:ExpenseRequest):ExpenseResult=tx{c->
+  val requestHash=idempotencyHash(listOf("EXPENSE_CREATE",r.expenseCode,java.math.BigDecimal.valueOf(r.amount).setScale(2,java.math.RoundingMode.HALF_UP).toPlainString(),r.description.trim(),r.expenseDate,r.paymentMethod).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'expenseId',response_json->>'expenseNumber',response_json->>'amount',response_json->>'journalEntryId',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="EXPENSE_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(7)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات مصروف مختلفة."}
     return@tx ExpenseResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
    }}
   }
   val amount=java.math.BigDecimal.valueOf(r.amount).setScale(2,java.math.RoundingMode.HALF_UP)
   check(amount.signum()>0){"قيمة المصروف يجب أن تكون أكبر من صفر."}
-  val expenseAccount=c.prepareStatement("select id::text,name_ar from accounts where code=? and account_type='EXPENSE' and is_active").use{p->
+  val expenseAccount=c.prepareStatement("select id::text,name_ar from accounts where code=? and account_type='EXPENSE' and is_active and code<>'5000'").use{p->
    p.setString(1,r.expenseCode);p.executeQuery().use{q->check(q.next()){"رمز حساب المصروف غير موجود أو ليس حساب مصروف."};q.getString(1) to q.getString(2)}
   }
   val cashCode=when(r.paymentMethod){"cash"->"1000";"bank_transfer"->"1010";"card"->"1020";"other"->"1030";else->throw IllegalStateException("طريقة دفع المصروف غير مدعومة.")}
@@ -452,8 +467,8 @@ object Database {
    p.setString(1,journalId);p.setString(2,expenseAccount.first);p.setString(3,r.description.trim());p.setBigDecimal(4,amount)
    p.setString(5,journalId);p.setString(6,cashAccount);p.setString(7,"سداد "+r.description.trim());p.setBigDecimal(8,amount);p.executeUpdate()
   }
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'EXPENSE_CREATE',jsonb_build_object('expenseId',?,'expenseNumber',?,'amount',?,'journalEntryId',?))").use{p->
-   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,expenseId);p.setString(4,expenseNumber);p.setString(5,amount.toPlainString());p.setString(6,journalId);p.executeUpdate()
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'EXPENSE_CREATE',jsonb_build_object('expenseId',?,'expenseNumber',?,'amount',?,'journalEntryId',?,'requestHash',?))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,expenseId);p.setString(4,expenseNumber);p.setString(5,amount.toPlainString());p.setString(6,journalId);p.setString(7,requestHash);p.executeUpdate()
   }
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'EXPENSE_CREATED','expenses',?::uuid,jsonb_build_object('expenseNumber',?,'amount',?))").use{p->p.setString(1,actor);p.setString(2,expenseId);p.setString(3,expenseNumber);p.setString(4,amount.toPlainString());p.executeUpdate()}
   ExpenseResult(expenseId,expenseNumber,amount.toPlainString(),journalId)
@@ -463,12 +478,12 @@ object Database {
   fun sum(sql:String):java.math.BigDecimal=c.prepareStatement(sql).use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getBigDecimal(1)?:java.math.BigDecimal.ZERO}}
   val revenue=sum("select coalesce(sum(credit-debit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='4000'")
   val cogs=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='5000'")
-  val expenses=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='6100'")
+  val expenses=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.account_type='EXPENSE' and a.code<>'5000'")
   val collected=sum("select coalesce(sum(amount),0) from payments where status='APPROVED' and created_at::date between ? and ?")
-  val salesCount=c.prepareStatement("select count(*) from orders where created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
+  val salesCount=c.prepareStatement("select count(*) from orders where accounting_entry_id is not null and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
   val purchasesTotal=sum("select coalesce(sum(total_amount),0) from purchases where status='RECEIVED' and created_at::date between ? and ?")
   val purchaseCount=c.prepareStatement("select count(*) from purchases where status='RECEIVED' and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
-  val receivables=sum("select coalesce(sum(total_amount-paid_amount),0) from orders where created_at::date between ? and ?")
+  val receivables=sum("select coalesce(sum(total_amount-paid_amount),0) from orders where status in ('COMPLETED','CONFIRMED','FULFILLED') and created_at::date between ? and ?")
   FinancialSummary(from.toString(),to.toString(),salesCount,revenue.toPlainString(),collected.toPlainString(),receivables.toPlainString(),cogs.toPlainString(),expenses.toPlainString(),revenue.subtract(cogs).toPlainString(),revenue.subtract(cogs).subtract(expenses).toPlainString(),purchaseCount,purchasesTotal.toPlainString())
  }
  fun listSales(): List<SaleListDto> =read{c->c.createStatement().use{s->s.executeQuery("select o.id::text,o.order_number,c.full_name,o.total_amount::text,o.paid_amount::text,o.status,o.payment_status,o.created_at::text from orders o left join customers c on c.id=o.customer_id order by o.created_at desc limit 300").use{q->buildList{while(q.next())add(SaleListDto(q.getString(1),q.getString(2),q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),q.getString(8)))}}}}
@@ -496,7 +511,10 @@ object Database {
  fun listStock():List<StockDto> =read{c->c.createStatement().use{s->s.executeQuery("select w.id::text,w.name,p.id::text,p.sku,p.name,ws.quantity::text,ws.reserved_quantity::text,(ws.quantity-ws.reserved_quantity)::text from warehouse_stock ws join warehouses w on w.id=ws.warehouse_id join products p on p.id=ws.product_id order by p.name,w.name").use{r->buildList{while(r.next())add(StockDto(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8)))}}}}
  fun adjustStock(actor:String,r:StockAdjustmentRequest):Map<String,String> =tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select quantity_delta::text,quantity_after::text from stock_movements where idempotency_key=?").use{p->p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next())return@tx mapOf("status" to "already_applied","quantityDelta" to q.getString(1),"quantityAfter" to q.getString(2))}}
+  c.prepareStatement("select created_by::text,warehouse_id::text,product_id::text,quantity_delta::text,quantity_after::text from stock_movements where idempotency_key=?").use{p->p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
+    check(q.getString(1)==actor&&q.getString(2)==r.warehouseId&&q.getString(3)==r.productId&&java.math.BigDecimal(q.getString(4)).compareTo(java.math.BigDecimal.valueOf(r.quantityDelta))==0){"مفتاح العملية أُعيد استخدامه ببيانات تسوية مخزون مختلفة."}
+    return@tx mapOf("status" to "already_applied","quantityDelta" to q.getString(4),"quantityAfter" to q.getString(5))
+   }}}
   c.prepareStatement("insert into warehouse_stock(warehouse_id,product_id,quantity,reserved_quantity) values(?::uuid,?::uuid,0,0) on conflict do nothing").use{p->p.setString(1,r.warehouseId);p.setString(2,r.productId);p.executeUpdate()}
   val before=c.prepareStatement("select quantity::text from warehouse_stock where warehouse_id=?::uuid and product_id=?::uuid for update").use{p->p.setString(1,r.warehouseId);p.setString(2,r.productId);p.executeQuery().use{q->check(q.next()){"المخزون غير موجود."};q.getBigDecimal(1)}}
   val delta=java.math.BigDecimal.valueOf(r.quantityDelta);val after=before.add(delta)

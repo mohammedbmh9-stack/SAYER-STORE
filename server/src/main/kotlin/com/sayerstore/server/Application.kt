@@ -54,22 +54,24 @@ fun Application.module() {
    val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
    if(bootstrap.length<24||!MessageDigest.isEqual(bootstrap.toByteArray(),req.bootstrapToken.toByteArray())){call.respond(HttpStatusCode.Forbidden,ApiMessage("رمز التأسيس غير صحيح."));return@post}
    if(Database.isProvisioned()){call.respond(HttpStatusCode.Conflict,ApiMessage("تم تأسيس المالك مسبقاً."));return@post}
-   if(req.fullName.isBlank()||req.email.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل الاسم والبريد وكلمة مرور لا تقل عن 12 حرفاً."));return@post}
-   val user=Database.createOwner(req.fullName.trim(),req.email.trim().lowercase(),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
+   if(!AuthInputPolicy.isValidOwner(req.fullName,req.email,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد، واجعل كلمة المرور لا تقل عن 12 حرفاً ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
+   val user=Database.createOwner(req.fullName.trim(),AuthInputPolicy.normalizeIdentifier(req.email),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
    val sessionId=Database.createSession(user.id)
    call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
   post("/api/v1/auth/login"){
    val req=call.receive<LoginRequest>()
-   val identifier=req.identifier.trim().lowercase()
+   if(!AuthInputPolicy.isValidLogin(req.identifier,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل معرف دخول صالحاً وكلمة مرور صالحة لا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
+   val identifier=AuthInputPolicy.normalizeIdentifier(req.identifier)
    val identifierHash=sha256Hex(identifier)
-   if(Database.loginBlocked(identifierHash)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
+   val attemptKey=AuthInputPolicy.loginAttemptKey(call.request.local.remoteHost,identifierHash)
+   if(Database.loginBlocked(attemptKey)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
    val user=Database.findUser(identifier)
    if(user==null||!user.active||!BCrypt.checkpw(req.password,user.passwordHash)){
-    Database.recordLoginFailure(identifierHash)
+    Database.recordLoginFailure(attemptKey)
     call.respond(HttpStatusCode.Unauthorized,ApiMessage("بيانات الدخول غير صحيحة أو الحساب موقوف."));return@post
    }
-   Database.clearLoginFailures(identifierHash)
+   Database.clearLoginFailures(attemptKey)
    val sessionId=Database.createSession(user.id)
    call.respond(LoginResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
@@ -91,7 +93,16 @@ fun Application.module() {
     if(!sessionId.isNullOrBlank())Database.revokeSession(sessionId,p.payload.subject)
     call.respond(mapOf("revoked" to true))
    }
-   get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
+   get("/api/v1/auth/me"){
+    val p=call.principal<JWTPrincipal>()!!
+    val userId=p.payload.subject
+    val currentUser=Database.currentUser(userId)
+    if(currentUser==null||!currentUser.active){
+     call.respond(HttpStatusCode.Unauthorized,ApiMessage("الجلسة غير صالحة أو الحساب غير نشط."))
+     return@get
+    }
+    call.respond(mapOf("id" to currentUser.id,"fullName" to currentUser.fullName,"role" to currentUser.role))
+   }
    get("/api/v1/employees"){
     if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@get}
     call.respond(mapOf("items" to Database.listEmployees()))
@@ -100,7 +111,7 @@ fun Application.module() {
     if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@post}
     val p=call.principal<JWTPrincipal>()!!
     val req=call.receive<EmployeeRequest>()
-    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("الاسم والبريد والرقم الوظيفي وكلمة المرور القوية مطلوبة."));return@post}
+    if(req.fullName.isBlank()||req.email.isBlank()||req.employeeCode.isBlank()||!AuthInputPolicy.isValidPassword(req.password,AuthInputPolicy.MIN_OWNER_PASSWORD_LENGTH)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد والرقم الوظيفي، واجعل كلمة المرور 12 حرفاً على الأقل ولا تتجاوز 72 بايتاً بترميز UTF-8."));return@post}
     if(req.role=="ADMIN"&&!call.hasPermission("roles.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("تعيين مدير يتطلب المالك الرئيسي."));return@post}
     val created=Database.createEmployee(p.payload.subject,req,BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
     call.respond(HttpStatusCode.Created,created)
@@ -151,11 +162,13 @@ fun Application.module() {
    post("/api/v1/orders/{id}/cancel"){
     if(!call.hasPermission("orders.cancel")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إلغاء الطلبات."));return@post}
     val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    if(runCatching{java.util.UUID.fromString(id)}.isFailure){call.respond(HttpStatusCode.BadRequest,ApiMessage("معرف الطلب غير صحيح."));return@post}
     call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"CANCEL"))
    }
    post("/api/v1/orders/{id}/fulfill"){
     if(!call.hasPermission("orders.fulfill")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تجهيز الطلبات."));return@post}
     val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    if(runCatching{java.util.UUID.fromString(id)}.isFailure){call.respond(HttpStatusCode.BadRequest,ApiMessage("معرف الطلب غير صحيح."));return@post}
     call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"FULFILL"))
    }
    

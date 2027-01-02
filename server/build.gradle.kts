@@ -7,4 +7,5 @@ dependencies {
  implementation(libs.ktor.server.auth); implementation(libs.ktor.server.jwt)
  implementation(libs.ktor.server.status); implementation(libs.hikari)
  implementation(libs.postgres); implementation(libs.bcrypt); implementation(libs.java.jwt); implementation(libs.logback)
+ testImplementation(libs.junit)
 }
