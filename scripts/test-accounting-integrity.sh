@@ -19,10 +19,6 @@ BEGIN
  IF NOT EXISTS (SELECT 1 FROM accounts WHERE code='6200' AND account_type='EXPENSE' AND is_active) THEN
   RAISE EXCEPTION 'Test operating expense account 6200 was not created';
  END IF;
- IF EXISTS (SELECT 1 FROM accounts WHERE code='5000' AND account_type='EXPENSE' AND is_active
-           AND code IN (SELECT code FROM accounts WHERE account_type='EXPENSE' AND code<>'5000')) THEN
-  RAISE EXCEPTION 'COGS account classification is inconsistent';
- END IF;
 END $$;
 SQL
 
@@ -70,13 +66,16 @@ DECLARE
  v_bad integer;
 BEGIN
  SELECT count(*) INTO v_bad
- FROM journal_entries e
- LEFT JOIN journal_lines l ON l.entry_id=e.id
- WHERE e.status='POSTED'
- GROUP BY e.id
- HAVING round(coalesce(sum(l.debit),0),2)<=0
-     OR round(coalesce(sum(l.debit),0),2)<>round(coalesce(sum(l.credit),0),2);
- IF v_bad IS NOT NULL THEN
+ FROM (
+  SELECT e.id
+  FROM journal_entries e
+  LEFT JOIN journal_lines l ON l.entry_id=e.id
+  WHERE e.status='POSTED'
+  GROUP BY e.id
+  HAVING round(coalesce(sum(l.debit),0),2)<=0
+      OR round(coalesce(sum(l.debit),0),2)<>round(coalesce(sum(l.credit),0),2)
+ ) invalid_entries;
+ IF v_bad<>0 THEN
   RAISE EXCEPTION 'Found % unbalanced posted journal entries',v_bad;
  END IF;
  IF EXISTS (SELECT 1 FROM journal_entries WHERE entry_number='TEST-JE-UNBALANCED') THEN
