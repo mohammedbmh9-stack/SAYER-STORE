@@ -76,6 +76,12 @@ object Database {
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,details) values(?::uuid,'STORE_IDENTITY_UPDATED','store_settings',jsonb_build_object('storeName',?))").use{p->p.setString(1,actor);p.setString(2,r.storeName.trim());p.executeUpdate()}
  }
  fun findUser(identifier:String):LocalUser?=read{c->c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where lower(email)=? or lower(coalesce(username,''))=? limit 1").use{p->p.setString(1,identifier.lowercase());p.setString(2,identifier.lowercase());p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}}}
+ fun currentUser(userId:String):LocalUser?=read{c->
+  c.prepareStatement("select id::text,full_name,role_code,password_hash,is_active from app_users where id=?::uuid").use{p->
+   p.setString(1,userId)
+   p.executeQuery().use{r->if(!r.next())null else LocalUser(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getBoolean(5))}
+  }
+ }
  fun createSession(userId:String):String=tx{c->
   val id=java.util.UUID.randomUUID().toString()
   c.prepareStatement("insert into user_sessions(id,user_id,expires_at) values(?::uuid,?::uuid,now()+interval '8 hours')").use{p->p.setString(1,id);p.setString(2,userId);p.executeUpdate()}
