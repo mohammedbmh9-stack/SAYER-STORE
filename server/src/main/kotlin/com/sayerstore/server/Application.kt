@@ -54,14 +54,15 @@ fun Application.module() {
    val req=call.receive<SetupOwnerRequest>();val bootstrap=System.getenv("BOOTSTRAP_TOKEN")?:""
    if(bootstrap.length<24||!MessageDigest.isEqual(bootstrap.toByteArray(),req.bootstrapToken.toByteArray())){call.respond(HttpStatusCode.Forbidden,ApiMessage("رمز التأسيس غير صحيح."));return@post}
    if(Database.isProvisioned()){call.respond(HttpStatusCode.Conflict,ApiMessage("تم تأسيس المالك مسبقاً."));return@post}
-   if(req.fullName.isBlank()||req.email.isBlank()||req.password.length<12){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل الاسم والبريد وكلمة مرور لا تقل عن 12 حرفاً."));return@post}
-   val user=Database.createOwner(req.fullName.trim(),req.email.trim().lowercase(),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
+   if(!AuthInputPolicy.isValidOwner(req.fullName,req.email,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("تحقق من الاسم والبريد، واجعل كلمة المرور بين 12 و128 حرفاً."));return@post}
+   val user=Database.createOwner(req.fullName.trim(),AuthInputPolicy.normalizeIdentifier(req.email),BCrypt.hashpw(req.password,BCrypt.gensalt(12)))
    val sessionId=Database.createSession(user.id)
    call.respond(OwnerResponse(user.id,user.fullName,user.role,token(user.id,user.role,sessionId,secret,issuer)))
   }
   post("/api/v1/auth/login"){
    val req=call.receive<LoginRequest>()
-   val identifier=req.identifier.trim().lowercase()
+   if(!AuthInputPolicy.isValidLogin(req.identifier,req.password)){call.respond(HttpStatusCode.BadRequest,ApiMessage("أدخل معرف دخول صالحاً وكلمة مرور لا تتجاوز 128 حرفاً."));return@post}
+   val identifier=AuthInputPolicy.normalizeIdentifier(req.identifier)
    val identifierHash=sha256Hex(identifier)
    if(Database.loginBlocked(identifierHash)){call.respond(HttpStatusCode.TooManyRequests,ApiMessage("تم إيقاف محاولات الدخول مؤقتاً. حاول بعد 15 دقيقة."));return@post}
    val user=Database.findUser(identifier)
