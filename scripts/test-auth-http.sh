@@ -33,6 +33,35 @@ request POST /auth/login "" "$(jq -nc --arg e "$OWNER_EMAIL" --arg p "$OWNER_PAS
 assert_status 200
 OWNER_TOKEN="$(jq -er '.token' <<<"$RESPONSE")"
 
+# Accounting integration: verify non-default expense accounts, idempotent replay,
+# changed-payload rejection, and financial summary reconciliation.
+EXPENSE_DATE="$(date +%F)"
+EXPENSE_KEY="http-expense-idempotency-2027"
+request GET /accounts/expenses "$OWNER_TOKEN"
+assert_status 200
+jq -e '.items | any(.code == "6200") and (all(.code != "5000"))' <<<"$RESPONSE" >/dev/null
+EXPENSE_BODY="$(jq -nc --arg d "$EXPENSE_DATE" --arg k "$EXPENSE_KEY" '{expenseCode:"6200",amount:12.34,description:"HTTP accounting integrity test",expenseDate:$d,paymentMethod:"cash",idempotencyKey:$k}')"
+request POST /expenses "$OWNER_TOKEN" "$EXPENSE_BODY"
+assert_status 200
+EXPENSE_ID="$(jq -er '.expenseId' <<<"$RESPONSE")"
+EXPENSE_JOURNAL_ID="$(jq -er '.journalEntryId' <<<"$RESPONSE")"
+EXPENSE_NUMBER="$(jq -er '.expenseNumber' <<<"$RESPONSE")"
+request POST /expenses "$OWNER_TOKEN" "$EXPENSE_BODY"
+assert_status 200
+[[ "$(jq -r '.replayed' <<<"$RESPONSE")" == "true" ]]
+[[ "$(jq -r '.expenseId' <<<"$RESPONSE")" == "$EXPENSE_ID" ]]
+[[ "$(jq -r '.journalEntryId' <<<"$RESPONSE")" == "$EXPENSE_JOURNAL_ID" ]]
+CHANGED_EXPENSE_BODY="$(jq -nc --arg d "$EXPENSE_DATE" --arg k "$EXPENSE_KEY" '{expenseCode:"6200",amount:13.34,description:"Changed payload must be rejected",expenseDate:$d,paymentMethod:"cash",idempotencyKey:$k}')"
+request POST /expenses "$OWNER_TOKEN" "$CHANGED_EXPENSE_BODY"
+assert_status 409
+request GET /expenses "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq --arg id "$EXPENSE_ID" '[.items[] | select(.id == $id)] | length' <<<"$RESPONSE")" == "1" ]]
+request GET "/reports/summary?from=$EXPENSE_DATE&to=$EXPENSE_DATE" "$OWNER_TOKEN"
+assert_status 200
+[[ "$(jq -r '.operatingExpenses' <<<"$RESPONSE")" == "12.34" ]]
+[[ "$(jq -r '.netProfit' <<<"$RESPONSE")" == "-12.34" ]]
+
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 200
 [[ "$(jq -r '.role' <<<"$RESPONSE")" == "SUPER_ADMIN" ]]
@@ -122,4 +151,4 @@ assert_status 200
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 401
 
-echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, malformed order ID validation, sales/order/inventory role separation, owner protection, deactivation revocation, logout revocation."
+echo "HTTP authentication/RBAC/accounting integration tests passed: owner setup/login, expense account filtering, expense idempotency replay and payload conflict, financial summary reconciliation, employee login, role restrictions, malformed order ID validation, owner protection, deactivation revocation and logout revocation."
