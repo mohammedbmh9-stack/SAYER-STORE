@@ -10,6 +10,7 @@ BOOTSTRAP_TOKEN="${BOOTSTRAP_TOKEN:-sayer-http-integration-bootstrap-token-2027}
 
 request() {
   local method="$1" path="$2" token="${3:-}" body="${4:-}"
+  printf '> HTTP %s %s\\n' "$method" "$path" >&2
   local args=(-sS -o /tmp/sayer-auth-response.json -w '%{http_code}' -X "$method" "$BASE_URL$path" -H 'Content-Type: application/json')
   if [[ -n "$token" ]]; then args+=(-H "Authorization: Bearer $token"); fi
   if [[ -n "$body" ]]; then args+=(-d "$body"); fi
