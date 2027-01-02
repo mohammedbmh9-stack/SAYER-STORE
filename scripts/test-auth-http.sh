@@ -66,6 +66,10 @@ ADMIN_ID="$(jq -er '.userId' <<<"$RESPONSE")"
 request POST /auth/login "" '{"identifier":"admin-http-test@example.com","password":"Admin-http-test-2027!"}'
 assert_status 200
 ADMIN_TOKEN="$(jq -er '.token' <<<"$RESPONSE")"
+request GET /employees "$ADMIN_TOKEN"
+assert_status 200
+request POST /employees "$ADMIN_TOKEN" "$(jq -nc --arg n 'Forbidden Admin Grant' --arg e 'forbidden-admin-grant@example.com' --arg p 'Forbidden-admin-2027!' '{fullName:$n,email:$e,username:"forbidden-admin-grant",phone:null,password:$p,role:"ADMIN",employeeCode:"FORBIDDEN-ADMIN-001",jobTitle:"Administrator"}')"
+assert_status 403
 request PATCH "/employees/$EMPLOYEE_ID/role" "$ADMIN_TOKEN" '{"role":"ADMIN"}'
 assert_status 403
 
@@ -87,4 +91,4 @@ assert_status 200
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 401
 
-echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction, owner protection, deactivation revocation, logout revocation."
+echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, owner protection, deactivation revocation, logout revocation."
