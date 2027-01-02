@@ -73,6 +73,31 @@ assert_status 403
 request PATCH "/employees/$EMPLOYEE_ID/role" "$ADMIN_TOKEN" '{"role":"ADMIN"}'
 assert_status 403
 
+# Commerce and inventory RBAC: SALES can create sales/orders but cannot fulfill or adjust stock.
+request GET /products "$EMPLOYEE_TOKEN"
+assert_status 200
+request GET /sales "$EMPLOYEE_TOKEN"
+assert_status 200
+request GET /inventory/stock "$EMPLOYEE_TOKEN"
+assert_status 403
+request POST "/orders/00000000-0000-0000-0000-000000000001/fulfill" "$EMPLOYEE_TOKEN"
+assert_status 403
+request POST /sales "$EMPLOYEE_TOKEN" '{}'
+assert_status 400
+
+# Warehouse role can inspect stock and fulfill orders, but cannot create sales/orders.
+request POST /employees "$OWNER_TOKEN" "$(jq -nc --arg n 'HTTP Test Warehouse' --arg e 'warehouse-http-test@example.com' --arg p 'Warehouse-http-test-2027!' '{fullName:$n,email:$e,username:"http-test-warehouse",phone:null,password:$p,role:"WAREHOUSE",employeeCode:"HTTP-WH-001",jobTitle:"Warehouse"}')"
+assert_status 201
+request POST /auth/login "" '{"identifier":"warehouse-http-test@example.com","password":"Warehouse-http-test-2027!"}'
+assert_status 200
+WAREHOUSE_TOKEN="$(jq -er '.token' <<<"$RESPONSE")"
+request GET /inventory/stock "$WAREHOUSE_TOKEN"
+assert_status 200
+request POST /orders "$WAREHOUSE_TOKEN" '{}'
+assert_status 403
+request POST /sales "$WAREHOUSE_TOKEN" '{}'
+assert_status 403
+
 # The owner account itself must never be disabled or demoted through employee endpoints.
 request PATCH "/employees/$OWNER_ID/status" "$OWNER_TOKEN" '{"active":false}'
 assert_status 409
@@ -91,4 +116,4 @@ assert_status 200
 request GET /auth/me "$OWNER_TOKEN"
 assert_status 401
 
-echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, owner protection, deactivation revocation, logout revocation."
+echo "HTTP authentication/RBAC integration tests passed: owner setup/login, current identity, employee login, SALES denials, ADMIN role restriction and ADMIN-grant denial, sales/order/inventory role separation, owner protection, deactivation revocation, logout revocation."
