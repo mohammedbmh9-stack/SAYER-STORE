@@ -93,7 +93,16 @@ fun Application.module() {
     if(!sessionId.isNullOrBlank())Database.revokeSession(sessionId,p.payload.subject)
     call.respond(mapOf("revoked" to true))
    }
-   get("/api/v1/auth/me"){val p=call.principal<JWTPrincipal>()!!;call.respond(mapOf("id" to p.payload.subject,"role" to p.payload.getClaim("role").asString()))}
+   get("/api/v1/auth/me"){
+    val p=call.principal<JWTPrincipal>()!!
+    val userId=p.payload.subject
+    val currentUser=Database.currentUser(userId)
+    if(currentUser==null){
+     call.respond(HttpStatusCode.Unauthorized,ApiMessage("الجلسة غير صالحة أو الحساب غير نشط."))
+     return@get
+    }
+    call.respond(mapOf("id" to currentUser.id,"fullName" to currentUser.fullName,"role" to currentUser.role))
+   }
    get("/api/v1/employees"){
     if(!call.hasPermission("employees.manage")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إدارة الموظفين."));return@get}
     call.respond(mapOf("items" to Database.listEmployees()))
