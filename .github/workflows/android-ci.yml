@@ -132,9 +132,14 @@ jobs:
           done
           cat /tmp/sayer-ktor-http-test.log
           exit 1
-      - name: Verify HTTP authentication and session lifecycle
+      - name: Verify HTTP authentication, RBAC, accounting and commerce idempotency
         env:
           BOOTSTRAP_TOKEN: sayer-http-integration-bootstrap-token-2027
+          PGHOST: 127.0.0.1
+          PGPORT: '5432'
+          PGDATABASE: sayer_store
+          PGUSER: postgres
+          PGPASSWORD: test-only-password
         run: |
           if ! bash scripts/test-auth-http.sh; then
             echo '--- Ktor server log (HTTP integration failure) ---'
