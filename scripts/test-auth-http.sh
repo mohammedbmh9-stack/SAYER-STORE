@@ -118,7 +118,7 @@ request GET /inventory/stock "$EMPLOYEE_TOKEN"
 assert_status 403
 request POST "/orders/00000000-0000-0000-0000-000000000001/fulfill" "$EMPLOYEE_TOKEN"
 assert_status 403
-request POST /sales "$EMPLOYEE_TOKEN" '{}'
+request POST /sales "$EMPLOYEE_TOKEN" '{"warehouseId":"00000000-0000-0000-0000-000000000001","paidAmount":0,"paymentMethod":"cash","items":[],"idempotencyKey":"http-empty-sale-test-2027"}'
 assert_status 400
 
 # Warehouse role can inspect stock and fulfill orders, but cannot create sales/orders.
