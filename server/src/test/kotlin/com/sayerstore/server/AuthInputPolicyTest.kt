@@ -19,9 +19,11 @@ class AuthInputPolicyTest {
     }
 
     @Test
-    fun rejectsOversizedLoginFields() {
-        assertFalse(AuthInputPolicy.isValidLogin("a".repeat(191), "password"))
-        assertFalse(AuthInputPolicy.isValidLogin("owner@example.com", "p".repeat(129)))
+    fun rejectsPasswordsBeyondBcryptUtf8ByteLimit() {
+        assertTrue(AuthInputPolicy.isValidPassword("p".repeat(72)))
+        assertFalse(AuthInputPolicy.isValidPassword("p".repeat(73)))
+        assertTrue(AuthInputPolicy.isValidPassword("ع".repeat(36)))
+        assertFalse(AuthInputPolicy.isValidPassword("ع".repeat(37)))
     }
 
     @Test
@@ -29,7 +31,14 @@ class AuthInputPolicyTest {
         assertTrue(AuthInputPolicy.isValidOwner("Store Owner", "owner@example.com", "strong-pass-123"))
         assertFalse(AuthInputPolicy.isValidOwner(" ", "owner@example.com", "strong-pass-123"))
         assertFalse(AuthInputPolicy.isValidOwner("Store Owner", "owner@example.com", "short"))
+        assertFalse(AuthInputPolicy.isValidOwner("Store Owner", "owner@example.com", "ع".repeat(37)))
         assertFalse(AuthInputPolicy.isValidOwner("n".repeat(161), "owner@example.com", "strong-pass-123"))
         assertFalse(AuthInputPolicy.isValidOwner("Store Owner", "e".repeat(191), "strong-pass-123"))
+    }
+
+    @Test
+    fun rejectsOversizedLoginFields() {
+        assertFalse(AuthInputPolicy.isValidLogin("a".repeat(191), "password"))
+        assertFalse(AuthInputPolicy.isValidLogin("owner@example.com", "p".repeat(73)))
     }
 }
