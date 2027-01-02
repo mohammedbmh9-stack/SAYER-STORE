@@ -41,6 +41,9 @@ jobs:
       - name: Compile Android debug sources and resources
         run: gradle --no-daemon :app:assembleDebug
 
+      - name: Run Android unit tests
+        run: gradle --no-daemon :app:testDebugUnitTest
+
       - name: Compile Ktor server
         run: gradle --no-daemon :server:build
 
