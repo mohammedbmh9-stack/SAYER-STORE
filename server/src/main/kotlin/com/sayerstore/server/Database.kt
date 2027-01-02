@@ -511,7 +511,10 @@ object Database {
  fun listStock():List<StockDto> =read{c->c.createStatement().use{s->s.executeQuery("select w.id::text,w.name,p.id::text,p.sku,p.name,ws.quantity::text,ws.reserved_quantity::text,(ws.quantity-ws.reserved_quantity)::text from warehouse_stock ws join warehouses w on w.id=ws.warehouse_id join products p on p.id=ws.product_id order by p.name,w.name").use{r->buildList{while(r.next())add(StockDto(r.getString(1),r.getString(2),r.getString(3),r.getString(4),r.getString(5),r.getString(6),r.getString(7),r.getString(8)))}}}}
  fun adjustStock(actor:String,r:StockAdjustmentRequest):Map<String,String> =tx{c->
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select quantity_delta::text,quantity_after::text from stock_movements where idempotency_key=?").use{p->p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next())return@tx mapOf("status" to "already_applied","quantityDelta" to q.getString(1),"quantityAfter" to q.getString(2))}}
+  c.prepareStatement("select created_by::text,warehouse_id::text,product_id::text,quantity_delta::text,quantity_after::text from stock_movements where idempotency_key=?").use{p->p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
+    check(q.getString(1)==actor&&q.getString(2)==r.warehouseId&&q.getString(3)==r.productId&&java.math.BigDecimal(q.getString(4)).compareTo(java.math.BigDecimal.valueOf(r.quantityDelta))==0){"مفتاح العملية أُعيد استخدامه ببيانات تسوية مخزون مختلفة."}
+    return@tx mapOf("status" to "already_applied","quantityDelta" to q.getString(4),"quantityAfter" to q.getString(5))
+   }}}
   c.prepareStatement("insert into warehouse_stock(warehouse_id,product_id,quantity,reserved_quantity) values(?::uuid,?::uuid,0,0) on conflict do nothing").use{p->p.setString(1,r.warehouseId);p.setString(2,r.productId);p.executeUpdate()}
   val before=c.prepareStatement("select quantity::text from warehouse_stock where warehouse_id=?::uuid and product_id=?::uuid for update").use{p->p.setString(1,r.warehouseId);p.setString(2,r.productId);p.executeQuery().use{q->check(q.next()){"المخزون غير موجود."};q.getBigDecimal(1)}}
   val delta=java.math.BigDecimal.valueOf(r.quantityDelta);val after=before.add(delta)
