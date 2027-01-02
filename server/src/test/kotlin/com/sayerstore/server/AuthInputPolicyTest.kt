@@ -19,6 +19,16 @@ class AuthInputPolicyTest {
     }
 
     @Test
+    fun scopesLoginThrottleToSourceAndAccountPair() {
+        val account = "a".repeat(64)
+        val fromFirstSource = AuthInputPolicy.loginAttemptKey("192.0.2.10", account)
+        val fromSecondSource = AuthInputPolicy.loginAttemptKey("192.0.2.11", account)
+        assertEquals(64, fromFirstSource.length)
+        assertFalse(fromFirstSource == fromSecondSource)
+        assertEquals(fromFirstSource, AuthInputPolicy.loginAttemptKey("192.0.2.10", account))
+    }
+
+    @Test
     fun rejectsPasswordsBeyondBcryptUtf8ByteLimit() {
         assertTrue(AuthInputPolicy.isValidPassword("p".repeat(72)))
         assertFalse(AuthInputPolicy.isValidPassword("p".repeat(73)))
