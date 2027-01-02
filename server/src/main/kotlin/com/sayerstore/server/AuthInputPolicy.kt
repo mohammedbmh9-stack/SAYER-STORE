@@ -1,6 +1,7 @@
 package com.sayerstore.server
 
 import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
 import java.util.Locale
 
 /**
@@ -17,6 +18,14 @@ internal object AuthInputPolicy {
     const val MAX_OWNER_NAME_LENGTH = 160
 
     fun normalizeIdentifier(value: String): String = value.trim().lowercase(Locale.ROOT)
+
+    /** Scope throttling to the source and account pair. */
+    fun loginAttemptKey(remoteHost: String, identifierHash: String): String {
+        val source = remoteHost.trim().ifEmpty { "unknown" }
+        val digest = MessageDigest.getInstance("SHA-256")
+            .digest("$source:$identifierHash".toByteArray(StandardCharsets.UTF_8))
+        return digest.joinToString("") { "%02x".format(it) }
+    }
 
     fun isValidPassword(password: String, minimumCharacters: Int = 1): Boolean =
         password.length >= minimumCharacters &&
