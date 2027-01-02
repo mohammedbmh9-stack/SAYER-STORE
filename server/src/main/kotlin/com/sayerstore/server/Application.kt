@@ -162,11 +162,13 @@ fun Application.module() {
    post("/api/v1/orders/{id}/cancel"){
     if(!call.hasPermission("orders.cancel")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية إلغاء الطلبات."));return@post}
     val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    if(runCatching{java.util.UUID.fromString(id)}.isFailure){call.respond(HttpStatusCode.BadRequest,ApiMessage("معرف الطلب غير صحيح."));return@post}
     call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"CANCEL"))
    }
    post("/api/v1/orders/{id}/fulfill"){
     if(!call.hasPermission("orders.fulfill")){call.respond(HttpStatusCode.Forbidden,ApiMessage("ليست لديك صلاحية تجهيز الطلبات."));return@post}
     val id=call.parameters["id"]?:run{call.respond(HttpStatusCode.BadRequest,ApiMessage("رقم الطلب مطلوب."));return@post}
+    if(runCatching{java.util.UUID.fromString(id)}.isFailure){call.respond(HttpStatusCode.BadRequest,ApiMessage("معرف الطلب غير صحيح."));return@post}
     call.respond(Database.transitionOrder(call.principal<JWTPrincipal>()!!.payload.subject,id,"FULFILL"))
    }
    
