@@ -480,7 +480,7 @@ object Database {
   val cogs=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.code='5000'")
   val expenses=sum("select coalesce(sum(debit-credit),0) from journal_lines l join journal_entries e on e.id=l.entry_id join accounts a on a.id=l.account_id where e.status='POSTED' and e.entry_date between ? and ? and a.account_type='EXPENSE' and a.code<>'5000'")
   val collected=sum("select coalesce(sum(amount),0) from payments where status='APPROVED' and created_at::date between ? and ?")
-  val salesCount=c.prepareStatement("select count(*) from orders where status in ('COMPLETED','CONFIRMED','FULFILLED') and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
+  val salesCount=c.prepareStatement("select count(*) from orders where accounting_entry_id is not null and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
   val purchasesTotal=sum("select coalesce(sum(total_amount),0) from purchases where status='RECEIVED' and created_at::date between ? and ?")
   val purchaseCount=c.prepareStatement("select count(*) from purchases where status='RECEIVED' and created_at::date between ? and ?").use{p->p.setObject(1,from);p.setObject(2,to);p.executeQuery().use{q->q.next();q.getLong(1)}}
   val receivables=sum("select coalesce(sum(total_amount-paid_amount),0) from orders where status in ('COMPLETED','CONFIRMED','FULFILLED') and created_at::date between ? and ?")
