@@ -17,6 +17,7 @@ data class LocalUser(val id:String,val fullName:String,val role:String,val passw
 @kotlinx.serialization.Serializable data class StockDto(val warehouseId:String,val warehouseName:String,val productId:String,val sku:String,val productName:String,val quantity:String,val reserved:String,val available:String)
 
 object Database {
+ private fun idempotencyHash(value:String):String = java.security.MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8)).joinToString(""){"%02x".format(it)}
  private lateinit var pool:HikariDataSource
  fun start(url:String,user:String,password:String,allowSchemaMigrations:Boolean=false){
   pool=HikariDataSource(HikariConfig().apply{jdbcUrl=url;username=user;this.password=password;maximumPoolSize=12;minimumIdle=2;connectionTimeout=10000})
@@ -146,11 +147,13 @@ object Database {
   }
  }
  fun createSale(actor:String,r:SaleRequest):SaleResult=tx{c->
+  val requestHash=idempotencyHash(listOf("POS_SALE",r.warehouseId,r.customerId.orEmpty(),java.math.BigDecimal.valueOf(r.paidAmount).stripTrailingZeros().toPlainString(),r.paymentMethod,r.items.groupBy{it.productId}.toSortedMap().entries.joinToString(";"){(id,items)->id+":"+items.fold(java.math.BigDecimal.ZERO){sum,item->sum.add(java.math.BigDecimal.valueOf(item.quantity))}.stripTrailingZeros().toPlainString()}).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status' from idempotency_keys where key=?").use{p->
+  c.prepareStatement("select actor_id::text,operation,response_json->>'orderId',response_json->>'orderNumber',response_json->>'totalAmount',response_json->>'paidAmount',response_json->>'status',response_json->>'requestHash' from idempotency_keys where key=?").use{p->
    p.setString(1,r.idempotencyKey)
    p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="POS_SALE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(8)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات بيع مختلفة."}
     return@tx SaleResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),q.getString(7),true)
    }}
   }
@@ -234,8 +237,8 @@ object Database {
   }
   c.prepareStatement("update orders set accounting_entry_id=?::uuid where id=?::uuid").use{p->p.setString(1,entryId);p.setString(2,orderId);p.executeUpdate()}
   val result=SaleResult(orderId,orderNumber,total.toPlainString(),paid.toPlainString(),"COMPLETED")
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED'))").use{p->
-   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.executeUpdate()
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'POS_SALE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'paidAmount',?,'status','COMPLETED','requestHash',?))").use{p->
+   p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,orderNumber);p.setString(5,total.toPlainString());p.setString(6,paid.toPlainString());p.setString(7,requestHash);p.executeUpdate()
   }
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id,details) values(?::uuid,'POS_SALE_CREATED','orders',?::uuid,jsonb_build_object('orderNumber',?,'total',?,'paid',?))").use{p->
    p.setString(1,actor);p.setString(2,orderId);p.setString(3,orderNumber);p.setString(4,total.toPlainString());p.setString(5,paid.toPlainString());p.executeUpdate()
@@ -250,10 +253,12 @@ object Database {
  @kotlinx.serialization.Serializable data class OrderCreateRequest(val warehouseId:String,val customerId:String?=null,val discountAmount:Double=0.0,val shippingAmount:Double=0.0,val notes:String?=null,val items:List<OrderLineRequest>,val idempotencyKey:String)
 
  fun createOrder(actor:String,r:OrderCreateRequest):OrderResult=tx{c->
+  val requestHash=idempotencyHash(listOf("ORDER_CREATE",r.warehouseId,r.customerId.orEmpty(),java.math.BigDecimal.valueOf(r.discountAmount).stripTrailingZeros().toPlainString(),java.math.BigDecimal.valueOf(r.shippingAmount).stripTrailingZeros().toPlainString(),r.notes.orEmpty(),r.items.groupBy{it.productId}.toSortedMap().entries.joinToString(";"){(id,items)->id+":"+items.fold(java.math.BigDecimal.ZERO){sum,item->sum.add(java.math.BigDecimal.valueOf(item.quantity))}.stripTrailingZeros().toPlainString()}).joinToString("|"))
   c.prepareStatement("select pg_advisory_xact_lock(hashtextextended(?,0))").use{p->p.setString(1,r.idempotencyKey);p.execute()}
-  c.prepareStatement("select k.actor_id::text,k.operation,k.response_json->>'orderId',k.response_json->>'orderNumber',k.response_json->>'totalAmount',o.status from idempotency_keys k join orders o on o.id=(k.response_json->>'orderId')::uuid where k.key=?").use{p->
+  c.prepareStatement("select k.actor_id::text,k.operation,k.response_json->>'orderId',k.response_json->>'orderNumber',k.response_json->>'totalAmount',o.status,k.response_json->>'requestHash' from idempotency_keys k join orders o on o.id=(k.response_json->>'orderId')::uuid where k.key=?").use{p->
    p.setString(1,r.idempotencyKey);p.executeQuery().use{q->if(q.next()){
     check(q.getString(1)==actor&&q.getString(2)=="ORDER_CREATE"){"مفتاح العملية مستخدم لعملية أخرى."}
+    check(q.getString(7)==requestHash){"مفتاح العملية أُعيد استخدامه ببيانات طلب مختلفة."}
     return@tx OrderResult(q.getString(3),q.getString(4),q.getString(5),q.getString(6),true)
    }}
   }
@@ -279,7 +284,7 @@ object Database {
   }
   for((p,q) in products)c.prepareStatement("insert into order_items(order_id,product_id,product_name_snapshot,sku_snapshot,quantity,unit_price,unit_cost_snapshot,discount_amount,line_total) values(?::uuid,?::uuid,?,?,?,?,?,0,?)").use{x->x.setString(1,orderId);x.setString(2,p.id);x.setString(3,p.name);x.setString(4,p.sku);x.setBigDecimal(5,q);x.setBigDecimal(6,p.salePrice);x.setBigDecimal(7,p.costPrice);x.setBigDecimal(8,p.salePrice.multiply(q).setScale(2,java.math.RoundingMode.HALF_UP));x.executeUpdate()}
   c.prepareStatement("insert into order_status_history(order_id,new_status,changed_by,reason) values(?::uuid,'DRAFT',?::uuid,'إنشاء الطلب')").use{p->p.setString(1,orderId);p.setString(2,actor);p.executeUpdate()}
-  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'ORDER_CREATE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,number);p.setString(5,total.toPlainString());p.executeUpdate()}
+  c.prepareStatement("insert into idempotency_keys(key,actor_id,operation,response_json) values(?,?::uuid,'ORDER_CREATE',jsonb_build_object('orderId',?,'orderNumber',?,'totalAmount',?,'requestHash',?))").use{p->p.setString(1,r.idempotencyKey);p.setString(2,actor);p.setString(3,orderId);p.setString(4,number);p.setString(5,total.toPlainString());p.setString(6,requestHash);p.executeUpdate()}
   c.prepareStatement("insert into audit_logs(actor_id,action,entity_type,entity_id) values(?::uuid,'ORDER_CREATED','orders',?::uuid)").use{p->p.setString(1,actor);p.setString(2,orderId);p.executeUpdate()}
   OrderResult(orderId,number,total.toPlainString(),"DRAFT")
  }
